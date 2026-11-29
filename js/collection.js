@@ -229,12 +229,17 @@ function patchEntry(key, patch) {
   col.items[key] = { ...col.items[key], ...patch };
   saveCollection(col, key);
 }
-/* My list order: newly released titles first, then most recently changed.
-   A title's flag time counts as a change, so after its tag is removed it
-   stays near the top instead of jumping back to where it was. */
+/* My list order: newly released titles first, titles that aren't out yet
+   last, and within each group the most recently changed first. A title's
+   flag time counts as a change, so after its tag is removed it stays near
+   the top instead of jumping back to where it was. */
 const listSortKey = (e) => Math.max(e.updatedAt || 0, e.newAt || 0);
+const notOutYet = (e) => e.releaseDate
+  ? e.releaseDate > todayIso()
+  : Number(e.year) > new Date().getFullYear();   // older entries: year only
+const listGroup = (e) => isNewlyReleased(e) ? 0 : notOutYet(e) ? 2 : 1;
 const compareForList = (a, b) =>
-  (isNewlyReleased(b) - isNewlyReleased(a)) || (listSortKey(b) - listSortKey(a));
+  (listGroup(a) - listGroup(b)) || (listSortKey(b) - listSortKey(a));
 function getCounts() {
   const items = Object.values(loadCollection().items);
   const c = { total: items.length };
