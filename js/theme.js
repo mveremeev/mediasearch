@@ -1,90 +1,110 @@
-import { fetchMedia } from './api.js';
-import { currentDetail } from './detail.js';
+import { recheckSentinel } from './scroll.js';
+import { refreshDetailImages } from './detail.js';
 import { savePrefs } from './prefs.js';
-import { attachImageLoaders, renderResults } from './render.js';
-import { els, state } from './state.js';
-import { backdropUrl, posterUrl } from './util.js';
+import { renderResults } from './render.js';
+import { autoPagingActive, els, qsa, state } from './state.js';
 
-/* ---------- 15. THEME ---------- */
-const isLight = () => document.documentElement.getAttribute('data-theme') === 'light';
-function applyTheme(theme) {
-  if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
-  else                   document.documentElement.removeAttribute('data-theme');
+/* ---------- 15. THEME (System / Light / Dark) ---------- */
+const lightMq = window.matchMedia('(prefers-color-scheme: light)');
+function applyTheme(pref) {
+  state.theme = (pref === 'light' || pref === 'dark') ? pref : 'system';
+  const light = state.theme === 'light' || (state.theme === 'system' && lightMq.matches);
+  if (light) document.documentElement.setAttribute('data-theme', 'light');
+  else       document.documentElement.removeAttribute('data-theme');
+  qsa('input[name="theme"]').forEach(r => { r.checked = r.value === state.theme; });
 }
-function toggleTheme() {
-  applyTheme(isLight() ? 'dark' : 'light');
-  // Defer the localStorage write off the input handler so the icon swap
-  // is the only synchronous work. Lighthouse logged 357ms input delay on
-  // svg.icon-sun; this keeps the click handler under a frame.
-  setTimeout(savePrefs, 0);
+// Follow the OS live while on "System".
+lightMq.addEventListener('change', () => { if (state.theme === 'system') applyTheme('system'); });
+
+/* ---------- Settings menu (theme, auto-load, low-data) ---------- */
+function setSettingsOpen(open) {
+  els.settingsMenu.hidden = !open;
+  els.settingsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) qs0('input:checked, input', els.settingsMenu)?.focus();
+}
+const qs0 = (sel, root) => root.querySelector(sel);
+function wireSettings() {
+  els.settingsBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setSettingsOpen(els.settingsMenu.hidden);
+  });
+  document.addEventListener('click', (e) => {
+    if (!els.settingsMenu.hidden && !e.target.closest('.settings')) setSettingsOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.settingsMenu.hidden) {
+      setSettingsOpen(false);
+      els.settingsBtn.focus();
+    }
+  });
+  qsa('input[name="theme"]').forEach(r => r.addEventListener('change', () => {
+    applyTheme(r.value);
+    // Defer the storage write so the repaint is the only synchronous work.
+    setTimeout(savePrefs, 0);
+  }));
+  els.autoloadToggle.addEventListener('change', () => setAutoLoad(els.autoloadToggle.checked));
+  els.lowdataToggle.addEventListener('change', () => setLowData(els.lowdataToggle.checked));
 }
 
-/* Auto-load toggle UI: drives the icon swap (CSS reads [data-autoload]) and load-more visibility */
+/* Auto-load: the switch, the [data-autoload] hook and Load more visibility. */
 function applyAutoLoadUI() {
   document.documentElement.dataset.autoload = state.autoLoad ? 'on' : 'off';
+  els.autoloadToggle.checked = state.autoLoad;
+  refreshLoadMore();
+}
+function setAutoLoad(on) {
+  state.autoLoad = on;
+  applyAutoLoadUI();
+  savePrefs();
+  // Turning it on with the sentinel in view should load the next page now.
+  if (state.autoLoad) {
+    state.emptyStreak = 0;
+    recheckSentinel();
+  }
   refreshLoadMore();
 }
 
 /* ---------- 15b. LOW-DATA MODE ----------
-   Skip every <img> network request, paint the cached LowData.svg via CSS,
-   and force autoLoad off so the user only fetches the next page on click.
-   Persisted in PREFS_KEY so it survives reloads. */
+   No <img> anywhere (cards show their title on a plain tile instead), and
+   auto-load is forced off so each further page is an explicit click. The
+   auto-load setting from before is remembered and restored when low-data
+   is turned off again. */
 function applyLowDataUI() {
   if (state.lowData) document.documentElement.dataset.lowData = 'on';
   else delete document.documentElement.dataset.lowData;
-  if (els.lowdataToggle) els.lowdataToggle.setAttribute('aria-pressed', state.lowData ? 'true' : 'false');
-  // Reflect on the autoLoad icon state too — low-data forces autoLoad off.
+  els.lowdataToggle.checked = state.lowData;
   refreshLoadMore();
 }
-function toggleLowData() {
-  state.lowData = !state.lowData;
-  if (state.lowData && state.autoLoad) {
-    // Forced off when low-data turns on. Don't restore on toggle off — the
-    // user can re-enable it explicitly via the autoload button.
+function setLowData(on) {
+  if (on === state.lowData) return;
+  state.lowData = on;
+  if (on) {
+    state.autoLoadBeforeLowData = state.autoLoad;
     state.autoLoad = false;
-    applyAutoLoadUI();
+  } else if (state.autoLoadBeforeLowData != null) {
+    state.autoLoad = state.autoLoadBeforeLowData;
+    state.autoLoadBeforeLowData = null;
   }
+  applyAutoLoadUI();
   applyLowDataUI();
   savePrefs();
-  // Re-render the current grid so previously-emitted <img> tags vanish (or
-  // reappear when toggling off). Cheaper than per-element src manipulation.
+  // Re-render so <img> tags vanish (or come back). Cheaper than patching each.
   if (state.cache.length) renderResults({ append: false });
-  // Re-render the detail overlay's poster + backdrop if it's open.
-  if (currentDetail) {
-    if (state.lowData) {
-      els.detailPoster.removeAttribute('src');
-      els.detailBackdropImg.removeAttribute('src');
-    } else {
-      els.detailPoster.src = posterUrl(currentDetail.item.poster_path, 'w500');
-      els.detailBackdropImg.src = backdropUrl(currentDetail.item.backdrop_path, 'w1280') || posterUrl(currentDetail.item.poster_path, 'w780');
-      attachImageLoaders(els.detailOverlay);
-    }
-  }
+  refreshDetailImages();
 }
 
 function refreshLoadMore() {
   if (!els.loadMoreBtn) return;
   /* hasFetched rather than cache.length: an empty grid with pages still left
-     (client-side filtering removed everything on this page) must stay loadable. */
-  const shouldShow = !state.autoLoad && !state.exhausted && !state.loading && state.hasFetched;
+     (client-side filtering removed everything on this page) must stay loadable.
+     Stays visible while loading, aria-disabled rather than disabled: Chromium
+     blurs a focused button when it becomes disabled. */
+  const shouldShow = !autoPagingActive() && !state.exhausted && state.hasFetched && !state.fetchFailed;
   els.loadMoreBtn.hidden = !shouldShow;
-  els.loadMoreBtn.disabled = state.loading;
-}
-function toggleAutoLoad() {
-  state.autoLoad = !state.autoLoad;
-  applyAutoLoadUI();
-  savePrefs();
-  // If user just turned auto-load ON and the sentinel is in view, kick off a fetch
-  if (state.autoLoad && !state.loading && !state.exhausted && state.cache.length > 0) {
-    const r = els.sentinel.getBoundingClientRect();
-    if (r.top < window.innerHeight + 600) {
-      state.page++;
-      fetchMedia(true);
-    }
-  }
+  els.loadMoreBtn.setAttribute('aria-disabled', state.loading ? 'true' : 'false');
 }
 
 export {
-  isLight, applyTheme, toggleTheme, applyAutoLoadUI, applyLowDataUI, toggleLowData,
-  refreshLoadMore, toggleAutoLoad
+  applyTheme, wireSettings, applyAutoLoadUI, applyLowDataUI, setLowData, setAutoLoad,
+  refreshLoadMore
 };

@@ -7,6 +7,9 @@ const IMG      = 'https://image.tmdb.org/t/p';
 const ANIME_GENRE_ID = 16; // Animation
 const ANIME_LANG     = 'ja';
 const MAX_PAGE = 500;
+/* Infinite scroll stops here: past ~1,000 cards the page gets heavy on phones
+   and nobody is browsing that deep — narrowing the filters is the better path. */
+const MAX_GRID_CARDS = 1000;
 const PEOPLE_PREVIEW_MAX = 6;
 const CAST_PREVIEW_MAX   = 8;
 
@@ -49,23 +52,6 @@ const SERVICES = [
   { v: '207', name: 'Roku' },
 ];
 
-const PROVIDER_URLS = {
-  8:'https://www.netflix.com/', 9:'https://www.amazon.com/gp/video/', 10:'https://www.amazon.com/gp/video/',
-  15:'https://www.hulu.com/', 37:'https://www.showtime.com/', 43:'https://www.starz.com/',
-  78:'https://www.paramountplus.com/', 79:'https://www.amcplus.com/', 526:'https://www.amcplus.com/',
-  528:'https://www.amcplus.com/', 119:'https://www.amazon.com/gp/video/', 175:'https://www.netflix.com/',
-  283:'https://www.crunchyroll.com/', 337:'https://www.disneyplus.com/', 350:'https://tv.apple.com/',
-  384:'https://www.max.com/', 386:'https://www.peacocktv.com/', 387:'https://www.peacocktv.com/',
-  531:'https://www.paramountplus.com/', 582:'https://www.paramountplus.com/', 1770:'https://www.paramountplus.com/',
-  1796:'https://www.netflix.com/', 1899:'https://www.max.com/', 49:'https://www.max.com/',
-  2:'https://tv.apple.com/', 3:'https://play.google.com/store/movies', 192:'https://www.youtube.com/',
-  188:'https://www.youtube.com/feed/storefront', 7:'https://www.vudu.com/',
-  68:'https://www.microsoft.com/en-us/store/movies-and-tv', 352:'https://www.amcplus.com/',
-  1875:'https://tubitv.com/', 73:'https://tubitv.com/', 300:'https://pluto.tv/', 257:'https://www.fubo.tv/',
-  1771:'https://www.discoveryplus.com/', 584:'https://www.discoveryplus.com/',
-  207:'https://www.roku.com/whats-on/the-roku-channel', 538:'https://www.plex.tv/',
-};
-
 const VPN_LIST = [
   { name:'NordVPN', url:'https://nordvpn.com/' },
   { name:'Windscribe', url:'https://windscribe.com/' },
@@ -93,7 +79,7 @@ const LANGUAGES = [
   { v: 'pt', name: 'Portuguese', native: 'Português' },
   { v: 'ru', name: 'Russian',    native: 'Русский' },
   { v: 'zh', name: 'Chinese',    native: '中文' },
-  { v: 'cn', name: 'Mandarin',   native: '普通话' },
+  { v: 'cn', name: 'Cantonese',  native: '粵語' },
   { v: 'hi', name: 'Hindi',      native: 'हिन्दी' },
   { v: 'ta', name: 'Tamil',      native: 'தமிழ்' },
   { v: 'te', name: 'Telugu',     native: 'తెలుగు' },
@@ -118,12 +104,10 @@ const LANGUAGES = [
 const LANG_NAME_MAP   = LANGUAGES.reduce((m, l) => (m[l.v] = l.name,   m), {});
 const LANG_NATIVE_MAP = LANGUAGES.reduce((m, l) => (m[l.v] = l.native, m), {});
 
-const GENRE_MOVIE = {28:'Action',12:'Adventure',16:'Animation',35:'Comedy',80:'Crime',99:'Documentary',18:'Drama',10751:'Family',14:'Fantasy',36:'History',27:'Horror',10402:'Music',9648:'Mystery',10749:'Romance',878:'Sci-Fi',10770:'TV Movie',53:'Thriller',10752:'War',37:'Western'};
-const GENRE_TV    = {10759:'Action & Adventure',16:'Animation',35:'Comedy',80:'Crime',99:'Documentary',18:'Drama',10751:'Family',10762:'Kids',9648:'Mystery',10763:'News',10764:'Reality',10765:'Sci-Fi & Fantasy',10766:'Soap',10767:'Talk',10768:'War & Politics',37:'Western'};
 
 const SORT_LABELS = {
   'popularity.desc': 'Popularity',
-  'vote_average.desc': 'Top Rated',
+  'vote_average.desc': 'Top rated',
   'primary_release_date.desc': 'Newest',
   'primary_release_date.asc': 'Oldest',
   'revenue.desc': 'Revenue',
@@ -151,20 +135,22 @@ const NO_PROFILE = 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://
 
 /* Inline SVG icons reused by detail row, card hover row, and collection overlay. */
 const ICONS = {
+  /* Non-list icons (Lucide), used by the detail actions and card meta. */
+  play:      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>',
+  external:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>',
+  star:      '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"></path></svg>',
   favourite: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z"></path></svg>',
   want:      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>',
   watching:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>',
   watched:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>',
   liked:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/><path d="M7 10v12"/></svg>',
   disliked:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/><path d="M17 14V2"/></svg>',
-  download:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path></svg>',
-  upload:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"></path></svg>',
 };
 
 export {
-  API_KEY, TMDB, IMG, ANIME_GENRE_ID, ANIME_LANG, MAX_PAGE, PEOPLE_PREVIEW_MAX,
+  API_KEY, TMDB, IMG, ANIME_GENRE_ID, ANIME_LANG, MAX_PAGE, MAX_GRID_CARDS, PEOPLE_PREVIEW_MAX,
   CAST_PREVIEW_MAX, NSFW_BLOCK_KEYWORDS, ADULT_TEXT_HINTS, NSFW_KEYWORD_IDS,
-  nsfwKeywordCache, nsfwLookupInFlight, SERVICES, PROVIDER_URLS, VPN_LIST, LANGUAGES,
-  LANG_NAME_MAP, LANG_NATIVE_MAP, GENRE_MOVIE, GENRE_TV, SORT_LABELS, DEFAULT_SORT,
+  nsfwKeywordCache, nsfwLookupInFlight, SERVICES, VPN_LIST, LANGUAGES,
+  LANG_NAME_MAP, LANG_NATIVE_MAP, SORT_LABELS, DEFAULT_SORT,
   TYPE_LABELS, DISCOVER_TYPES, SORT_COMPARATORS, NO_POSTER, NO_PROFILE, ICONS
 };

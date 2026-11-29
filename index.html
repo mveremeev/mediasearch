@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="en"> 
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Stash — find what's worth your time</title>
-  <meta name="description" content="A fast, easy to use, TMDB-backed discovery tool. Search films and shows, filter by service, year, language and rating, and keep a personal watchlist.">
+  <title>Stash — search films &amp; shows, see where they stream</title>
+  <meta name="description" content="Search films and shows, see which services stream them in your country, filter by service, year, language and rating, and keep a watchlist in your browser.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" id="favicon">
 
   <!-- The apex 307s to www, so www is the one canonical form. Without this the
        two hostnames can be indexed as separate pages competing with each other. -->
@@ -16,103 +17,81 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Stash">
   <meta property="og:url" content="https://www.mediasearch.live/">
-  <meta property="og:title" content="Stash — find what's worth your time">
-  <meta property="og:description" content="A fast, easy to use, TMDB-backed discovery tool. Search films and shows, filter by service, year, language and rating, and keep a personal watchlist.">
+  <meta property="og:title" content="Stash — search films &amp; shows, see where they stream">
+  <meta property="og:description" content="Search films and shows, see which services stream them in your country, and keep a watchlist in your browser.">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Stash — find what's worth your time">
-  <meta name="twitter:description" content="A fast, easy to use, TMDB-backed discovery tool. Search films and shows, filter by service, year, language and rating, and keep a personal watchlist.">
+  <meta name="twitter:title" content="Stash — search films &amp; shows, see where they stream">
+  <meta name="twitter:description" content="Search films and shows, see which services stream them in your country, and keep a watchlist in your browser.">
 
-  <!-- Origins we hit on the critical path. preconnect = DNS + TCP + TLS
-       handshake done early so the first byte arrives sooner. Both font
-       origins are required because Google Fonts serves CSS from
-       fonts.googleapis.com and the actual woff2 files from fonts.gstatic.com.
-       gstatic needs crossorigin because woff2 are CORS-fetched. -->
+  <!-- Origins we hit on the critical path. Google Fonts serves CSS from
+       fonts.googleapis.com and the woff2 files from fonts.gstatic.com (CORS,
+       hence crossorigin). -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin>
   <link rel="preconnect" href="https://api.themoviedb.org" crossorigin>
 
-  <!-- LowData.svg is the placeholder shown for every poster in low-data
-       mode. prefetch keeps it idle-priority for users who never toggle low
-       data; the moment CSS resolves the background-image url() the cached
-       copy is reused. -->
-  <link rel="prefetch" href="LowData.svg">
-
-  <!-- Google Fonts. Dropped Unbounded weight 500 (unused — display font
-       only uses 700/800/900). fetchpriority="high" on the CSS so it isn't
-       deprioritised behind the local stylesheet on slow networks. We do
-       NOT preload specific woff2 files: Google Fonts serves the woff2 URLs
-       from gstatic with rotating hashes, so a hardcoded preload would
-       silently 404 the moment Google bumps a version. The preconnect above
-       already trims most of the latency. -->
+  <!-- Unbounded is only used for the wordmark and the page title, so one
+       weight. No preload of specific woff2 files: Google rotates their URLs. -->
   <link rel="stylesheet" fetchpriority="high"
-        href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;800;900&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
+        href="https://fonts.googleapis.com/css2?family=Unbounded:wght@800&family=DM+Sans:wght@400;500;600;700&display=swap">
 
   <link rel="stylesheet" href="styles.css">
-
-  <!-- Critical CLS reservations: prevents the 0.89 cumulative layout shift Lighthouse flagged.
-       Keep this tiny — it ships on every request and is duplicated in styles.css for non-critical paths. -->
-  <style>
-    html { scrollbar-gutter: stable; }
-    body { background:#08090c; color:#d4d4d8; }
-    :root[data-theme="light"] body { background:#f7f6f3; color:#2a2b30; }
-    .site-header { min-height: 68px; }
-    /* Was 240px, reserving room for the hero <h1> that is commented out below.
-       Sized to the search bar alone now. NOTE: this block is parsed after the
-       styles.css <link>, so these win over the same selectors there — the
-       mobile step has to be repeated here or it never applies. */
-    .hero { min-height: 104px; }
-    @media (max-width: 760px) { .hero { min-height: 86px; } }
-    .filters { min-height: 92px; }
-    main.results { min-height: 70vh; }
-  </style>
+  <!-- Applies the saved (or system) theme before first paint. -->
+  <script src="js/theme-boot.js"></script>
 </head>
 <body>
 
   <!-- ============ HEADER ============ -->
   <header class="site-header" id="site-header">
     <div class="header-inner">
-      <a class="brand" href="/">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="7"></circle>
-            <path d="M21 21l-4.3-4.3"></path>
-          </svg>
-        </span>
-        <span class="brand-text">Stash</span>
-      </a>
+      <div class="brand-wrap">
+        <!-- The mark cycles through its variants every minute (and on click);
+             the favicon follows. See js/logo.js. -->
+        <svg class="logo-mark" id="logo-mark" data-variant="f1" viewBox="0 0 64 64" width="34" height="34" aria-hidden="true">
+          <rect class="lg-bg" width="64" height="64" rx="14"></rect>
+          <rect class="lg-back2" x="10" y="17" width="24" height="34" rx="4"></rect>
+          <rect class="lg-back1" x="12" y="16" width="26" height="36" rx="4"></rect>
+          <rect class="lg-card" x="22" y="12" width="28" height="40" rx="4"></rect>
+          <path class="lg-bookmark" d="M21 11h22a3 3 0 0 1 3 3v40l-14-9.5L18 54V14a3 3 0 0 1 3-3z"></path>
+          <path class="lg-notch" d="M40 12h6v13l-3-2.2-3 2.2z"></path>
+          <path class="lg-play" d="M32 25l10 7-10 7z"></path>
+        </svg>
+        <a class="brand" href="/" aria-label="Stash, home">
+          <span class="brand-text">Stash</span>
+        </a>
+      </div>
 
-      <nav class="header-nav">
-        <a href="legal.html" class="header-link">Legal &amp; credits</a>
-        <button id="lowdata-toggle" class="icon-btn" aria-label="Toggle low-data mode" aria-pressed="false" title="Low-data mode (skip all images)" type="button">
-          <svg class="icon-low-data" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 20h.01"/>
-            <path d="M8.5 16.429a5 5 0 0 1 7 0"/>
-            <path d="M5 12.859a10 10 0 0 1 5.17-2.69"/>
-            <path d="M19 12.859a10 10 0 0 0-2.007-1.523"/>
-            <path d="M2 8.82a15 15 0 0 1 4.177-2.643"/>
-            <path d="M22 8.82a15 15 0 0 0-11.288-3.764"/>
-            <path d="m2 2 20 20"/>
-          </svg>
+      <nav class="header-nav" aria-label="Site">
+        <button type="button" id="collection-btn" class="list-btn" aria-label="My list">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+          <span>My list</span>
+          <span class="count-badge" id="collection-count" hidden>0</span>
         </button>
-        <button id="autoload-toggle" class="icon-btn" aria-label="Toggle auto-load" title="Auto-load on scroll" type="button">
-          <svg class="icon-autoload-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.739-8z"></path>
-          </svg>
-          <svg class="icon-autoload-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"></circle>
-            <path d="M8 12l4 4 4-4M12 8v8"></path>
-          </svg>
-        </button>
-        <button id="theme-toggle" class="icon-btn" aria-label="Toggle theme" title="Toggle theme" type="button">
-          <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4"></circle>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
-          </svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-          </svg>
-        </button>
+
+        <div class="settings">
+          <button type="button" id="settings-btn" class="icon-btn" aria-label="Settings" aria-haspopup="true" aria-expanded="false" aria-controls="settings-menu">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          </button>
+          <div class="settings-menu" id="settings-menu" role="group" aria-label="Settings" hidden>
+            <fieldset class="settings-group">
+              <legend>Theme</legend>
+              <div class="segmented">
+                <label><input type="radio" name="theme" value="system"><span>System</span></label>
+                <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+                <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+              </div>
+            </fieldset>
+            <label class="switch-row">
+              <span class="switch-text">Auto-load on scroll<small>Load more results as you reach the bottom</small></span>
+              <input type="checkbox" class="switch" id="autoload-toggle" role="switch">
+            </label>
+            <label class="switch-row">
+              <span class="switch-text">Low-data mode<small>Skip posters and images</small></span>
+              <input type="checkbox" class="switch" id="lowdata-toggle" role="switch">
+            </label>
+          </div>
+        </div>
       </nav>
     </div>
   </header>
@@ -120,11 +99,11 @@
   <!-- ============ HERO ============ -->
   <section class="hero">
     <div class="hero-inner">
-     <!--  <h1 class="hero-title">Stash</h1> -->
+      <h1 class="sr-only">Stash — search films and shows</h1>
 
       <form class="search-bar" role="search" id="search-form" autocomplete="off">
         <span class="search-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="7"></circle>
             <path d="M21 21l-4.3-4.3"></path>
           </svg>
@@ -140,17 +119,9 @@
             <path d="M18 6L6 18M6 6l12 12"></path>
           </svg>
         </button>
-        <button type="button" id="collection-btn" class="collection-btn" aria-label="My collection" title="My collection">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
-          </svg>
-          <span class="count-badge" id="collection-count" hidden>0</span>
-        </button>
-        <button type="submit" class="search-submit" aria-label="Run search">
+        <button type="submit" class="search-submit">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
           <span>Search</span>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12h14M13 5l7 7-7 7"></path>
-          </svg>
         </button>
       </form>
     </div>
@@ -158,145 +129,193 @@
 
   <!-- ============ FILTERS ============ -->
   <section class="filters" id="filters" aria-label="Filters">
-    <p class="filters-disclaimer" role="note">
-      <span class="hint-star" aria-hidden="true">*</span>
-      <span>Not available in search</span>
-    </p>
-    <div class="filters-inner">
-      <button class="scroll-arrow scroll-arrow-l" id="scroll-l" aria-label="Scroll filters left" type="button">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
-      </button>
-
-      <div class="chip-rail" id="chip-rail">
-
-        <!-- Type -->
-        <details class="chip" data-chip="type">
-          <summary>
-            <span class="chip-label">Type</span>
-            <span class="chip-value" data-value-for="type">All</span>
-            <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
-          </summary>
-          <div class="chip-panel">
-            <label class="opt"><input type="radio" name="media-type" value="all" checked> <span>All</span></label>
-            <label class="opt"><input type="radio" name="media-type" value="movie"> <span>Movies</span></label>
-            <label class="opt"><input type="radio" name="media-type" value="tv"> <span>Shows</span></label>
-            <label class="opt"><input type="radio" name="media-type" value="anime"> <span>Anime <em class="opt-tag">JP Animation</em></span></label>
-          </div>
-        </details>
-
-        <!-- Services (discover-only) -->
-        <details class="chip" data-chip="services" data-discover-only>
-          <summary>
-            <span class="chip-label"><i class="hint-star" title="Discovery only">*</i>Services</span>
-            <span class="chip-value" data-value-for="services">All</span>
-            <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
-          </summary>
-          <div class="chip-panel chip-panel-grid" id="services-panel">
-            <label class="opt opt-all"><input type="radio" name="service-all" id="service-all" checked> <span>All</span></label>
-            <!-- service checkboxes injected by JS -->
-          </div>
-        </details>
-
-        <!-- Year -->
-        <details class="chip" data-chip="year">
-          <summary>
-            <span class="chip-label">Year</span>
-            <span class="chip-value" data-value-for="year">Any</span>
-            <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
-          </summary>
-          <div class="chip-panel chip-panel-wide">
-            <div class="range-row">
-              <label>From</label>
-              <input type="range" id="year-min" min="0" max="100" value="0">
-              <output id="year-min-val">All</output>
-            </div>
-            <div class="range-row">
-              <label>To</label>
-              <input type="range" id="year-max" min="0" max="100" value="100">
-              <output id="year-max-val">Now</output>
-            </div>
-            <button type="button" class="reset-btn" id="year-reset">Reset</button>
-          </div>
-        </details>
-
-        <!-- Language (discover-only) -->
-        <details class="chip" data-chip="language" data-discover-only>
-          <summary>
-            <span class="chip-label"><i class="hint-star" title="Discovery only">*</i>Language</span>
-            <span class="chip-value" data-value-for="language">Any</span>
-            <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
-          </summary>
-          <div class="chip-panel chip-panel-grid" id="language-panel">
-            <label class="opt opt-all"><input type="radio" name="lang" value="" checked> <span>Any</span></label>
-            <!-- language radios injected by JS -->
-          </div>
-        </details>
-
-        <!-- Rating (discover-only) -->
-        <details class="chip" data-chip="rating" data-discover-only>
-          <summary>
-            <span class="chip-label"><i class="hint-star" title="Discovery only">*</i>Rating</span>
-            <span class="chip-value" data-value-for="rating">0–10</span>
-            <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
-          </summary>
-          <div class="chip-panel chip-panel-wide">
-            <div class="range-row">
-              <label>Min</label>
-              <input type="range" id="rating-min" min="0" max="10" step="0.5" value="0">
-              <output id="rating-min-val">0</output>
-            </div>
-            <div class="range-row">
-              <label>Max</label>
-              <input type="range" id="rating-max" min="0" max="10" step="0.5" value="10">
-              <output id="rating-max-val">10</output>
-            </div>
-            <button type="button" class="reset-btn" id="rating-reset">Reset</button>
-          </div>
-        </details>
-
-        <!-- Sort (discover-only) -->
-        <details class="chip" data-chip="sort" data-discover-only>
-          <summary>
-            <span class="chip-label"><i class="hint-star" title="Discovery only">*</i>Sort</span>
-            <span class="chip-value" data-value-for="sort">Popularity</span>
-            <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
-          </summary>
-          <div class="chip-panel">
-            <label class="opt"><input type="radio" name="sort-by" value="popularity.desc" checked> <span>Popularity</span></label>
-            <label class="opt"><input type="radio" name="sort-by" value="vote_average.desc"> <span>Top Rated</span></label>
-            <label class="opt"><input type="radio" name="sort-by" value="primary_release_date.desc"> <span>Newest</span></label>
-            <label class="opt"><input type="radio" name="sort-by" value="primary_release_date.asc"> <span>Oldest</span></label>
-            <label class="opt"><input type="radio" name="sort-by" value="revenue.desc"> <span>Revenue</span></label>
-          </div>
-        </details>
-
-        <!-- My location (discover-only, toggle-style chip) -->
-        <label class="chip chip-toggle" data-discover-only>
-          <input type="checkbox" id="location-only">
-          <span class="chip-label"><i class="hint-star" title="Discovery only">*</i>My location</span>
-          <span class="chip-value" id="region-display">--</span>
-        </label>
-
-        <!-- NSFW toggle -->
-        <label class="chip chip-toggle">
-          <input type="checkbox" id="adult-only">
-          <span class="chip-label">NSFW</span>
-        </label>
-      </div>
-
-      <button class="scroll-arrow scroll-arrow-r" id="scroll-r" aria-label="Scroll filters right" type="button">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"></path></svg>
+    <!-- Phones: the chip rail becomes a bottom sheet behind this button. -->
+    <div class="filters-bar">
+      <button type="button" class="filters-toggle" id="filters-toggle" aria-expanded="false" aria-controls="filters-sheet">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"></path></svg>
+        <span>Filters</span>
+        <span class="filters-count" id="filters-count" hidden></span>
       </button>
     </div>
 
-    <!-- Selected pills strip -->
-    <div class="pills" id="pills"></div>
+    <div class="filters-sheet" id="filters-sheet">
+      <div class="sheet-head">
+        <h2 class="sheet-title">Filters</h2>
+        <button type="button" class="sheet-done" id="sheet-done">Done</button>
+      </div>
+
+      <div class="filters-inner">
+        <button class="scroll-arrow scroll-arrow-l" id="scroll-l" aria-label="Scroll filters left" type="button">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+        </button>
+
+        <div class="chip-rail" id="chip-rail">
+
+          <!-- Type -->
+          <details class="chip" data-chip="type">
+            <summary>
+              <svg class="chip-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M7 3v18M3 7.5h4M3 12h18M3 16.5h4M17 3v18M17 7.5h4M17 16.5h4"></path></svg>
+              <span class="chip-label">Type</span>
+              <span class="chip-value" data-value-for="type"></span>
+              <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </summary>
+            <div class="chip-panel">
+              <label class="opt"><input type="radio" name="media-type" value="all" checked> <span>All</span></label>
+              <label class="opt"><input type="radio" name="media-type" value="movie"> <span>Movies</span></label>
+              <label class="opt"><input type="radio" name="media-type" value="tv"> <span>Shows</span></label>
+              <label class="opt"><input type="radio" name="media-type" value="anime"> <span>Anime <em class="opt-tag">Japanese animation</em></span></label>
+            </div>
+          </details>
+
+          <!-- Hide titles that aren't out yet (a common pick, so second) -->
+          <label class="chip chip-toggle">
+            <input type="checkbox" id="released-only">
+            <span class="chip-label">Released only</span>
+          </label>
+
+          <!-- Services (discover-only) -->
+          <details class="chip" data-chip="services" data-discover-only>
+            <summary>
+              <svg class="chip-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="15" x="2" y="7" rx="2"></rect><polyline points="17 2 12 7 7 2"></polyline></svg>
+              <span class="chip-label">Services</span>
+              <span class="chip-value" data-value-for="services"></span>
+              <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </summary>
+            <div class="chip-panel chip-panel-grid" id="services-panel">
+              <label class="opt opt-all"><input type="radio" name="service-all" id="service-all" checked> <span>All services</span></label>
+              <!-- service checkboxes injected by JS -->
+            </div>
+          </details>
+
+          <!-- Year -->
+          <details class="chip" data-chip="year">
+            <summary>
+              <svg class="chip-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>
+              <span class="chip-label">Year</span>
+              <span class="chip-value" data-value-for="year"></span>
+              <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </summary>
+            <div class="chip-panel chip-panel-wide">
+              <div class="year-fields">
+                <label class="field">
+                  <span>From</span>
+                  <input type="number" id="year-min" inputmode="numeric" min="1874" placeholder="Any" aria-label="From year">
+                </label>
+                <span class="year-sep" aria-hidden="true">–</span>
+                <label class="field">
+                  <span>To</span>
+                  <input type="number" id="year-max" inputmode="numeric" min="1874" placeholder="Now" aria-label="To year">
+                </label>
+              </div>
+              <div class="decades" role="group" aria-label="Decades">
+                <button type="button" data-decade="1980">80s</button>
+                <button type="button" data-decade="1990">90s</button>
+                <button type="button" data-decade="2000">00s</button>
+                <button type="button" data-decade="2010">10s</button>
+                <button type="button" data-decade="2020">20s</button>
+              </div>
+              <button type="button" class="reset-btn" id="year-reset">Any year</button>
+            </div>
+          </details>
+
+          <!-- Language (discover-only) -->
+          <details class="chip" data-chip="language" data-discover-only>
+            <summary>
+              <svg class="chip-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"></path><path d="m4 14 6-6 2-3"></path><path d="M2 5h12"></path><path d="M7 2h1"></path><path d="m22 22-5-10-5 10"></path><path d="M14 18h6"></path></svg>
+              <span class="chip-label">Language</span>
+              <span class="chip-value" data-value-for="language"></span>
+              <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </summary>
+            <div class="chip-panel chip-panel-grid" id="language-panel">
+              <label class="opt opt-all"><input type="radio" name="lang" value="" checked> <span>Any language</span></label>
+              <!-- language radios injected by JS -->
+            </div>
+          </details>
+
+          <!-- Rating (discover-only) -->
+          <details class="chip" data-chip="rating" data-discover-only>
+            <summary>
+              <svg class="chip-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+              <span class="chip-label">Rating</span>
+              <span class="chip-value" data-value-for="rating"></span>
+              <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </summary>
+            <div class="chip-panel chip-panel-wide">
+              <div class="range-row">
+                <label for="rating-min">Min</label>
+                <input type="range" id="rating-min" aria-label="Minimum rating" min="0" max="10" step="0.5" value="0">
+                <output id="rating-min-val">0</output>
+              </div>
+              <div class="range-row">
+                <label for="rating-max">Max</label>
+                <input type="range" id="rating-max" aria-label="Maximum rating" min="0" max="10" step="0.5" value="10">
+                <output id="rating-max-val">10</output>
+              </div>
+              <button type="button" class="reset-btn" id="rating-reset">Any rating</button>
+            </div>
+          </details>
+
+          <!-- Sort (discover-only) -->
+          <details class="chip" data-chip="sort" data-discover-only>
+            <summary>
+              <svg class="chip-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 16-4 4-4-4"></path><path d="M17 20V4"></path><path d="m3 8 4-4 4 4"></path><path d="M7 4v16"></path></svg>
+              <span class="chip-label">Sort</span>
+              <span class="chip-value" data-value-for="sort"></span>
+              <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </summary>
+            <div class="chip-panel">
+              <label class="opt"><input type="radio" name="sort-by" value="popularity.desc" checked> <span>Popularity</span></label>
+              <label class="opt"><input type="radio" name="sort-by" value="vote_average.desc"> <span>Top rated</span></label>
+              <label class="opt"><input type="radio" name="sort-by" value="primary_release_date.desc"> <span>Newest</span></label>
+              <label class="opt"><input type="radio" name="sort-by" value="primary_release_date.asc"> <span>Oldest</span></label>
+              <label class="opt" id="sort-revenue-opt"><input type="radio" name="sort-by" value="revenue.desc"> <span>Revenue <em class="opt-tag">Movies only</em></span></label>
+            </div>
+          </details>
+
+          <!-- Region: shared by the filters and the detail view's "Where to watch" -->
+          <details class="chip" data-chip="region">
+            <summary>
+              <svg class="chip-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg>
+              <span class="chip-label">Region</span>
+              <span class="chip-value chip-value-always" data-value-for="region">…</span>
+              <svg class="chip-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </summary>
+            <div class="chip-panel chip-panel-wide">
+              <label class="field field-block">
+                <span>Country</span>
+                <select id="region-select" class="select"></select>
+              </label>
+              <label class="opt">
+                <input type="checkbox" id="location-only">
+                <span>Only titles streaming here</span>
+              </label>
+            </div>
+          </details>
+
+          <!-- NSFW toggle -->
+          <label class="chip chip-toggle">
+            <input type="checkbox" id="adult-only">
+            <span class="chip-label">NSFW</span>
+          </label>
+        </div>
+
+        <button class="scroll-arrow scroll-arrow-r" id="scroll-r" aria-label="Scroll filters right" type="button">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+        </button>
+      </div>
+
+      <p class="filters-hint" id="filters-hint">Services, language, rating and sort apply to Discover only.</p>
+
+      <!-- Selected pills strip -->
+      <div class="pills" id="pills"></div>
+    </div>
   </section>
 
   <!-- ============ RESULTS ============ -->
   <main class="results" id="results-main">
+    <div class="progress" id="progress" aria-hidden="true"></div>
     <header class="section-head">
-      <h2 class="section-title" id="section-title">Discover</h2>
+      <h2 class="section-title" id="section-title">Trending this week</h2>
       <span class="section-meta" id="section-meta"></span>
     </header>
 
@@ -309,9 +328,9 @@
 
     <!-- Media grid -->
     <section class="grid-section">
-      <h3 class="sub-title sub-title-hidden" id="grid-sub-title" hidden>Movies &amp; Shows</h3>
+      <h3 class="sub-title" id="grid-sub-title" hidden>Movies &amp; shows</h3>
       <div class="grid" id="grid"></div>
-      <div class="grid-status" id="grid-status"></div>
+      <div class="grid-status" id="grid-status" role="status" aria-live="polite"></div>
       <button type="button" id="load-more" class="load-more-btn" hidden>Load more</button>
       <div class="sentinel" id="sentinel" aria-hidden="true"></div>
     </section>
@@ -332,68 +351,58 @@
   <div class="overlay" id="detail-overlay" aria-hidden="true">
     <div class="overlay-card detail-card" role="dialog" aria-modal="true" aria-labelledby="detail-title">
       <button class="overlay-close" id="detail-close" aria-label="Close">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>
       </button>
 
       <div class="detail-backdrop" id="detail-backdrop">
         <div class="backdrop-img-wrap" id="detail-backdrop-wrap">
           <img id="detail-backdrop-img" alt="" loading="lazy" width="1280" height="720" decoding="async">
         </div>
-        <div class="backdrop-vignette" aria-hidden="true"></div>
         <div class="backdrop-scrim" aria-hidden="true"></div>
-        <div class="backdrop-glow" aria-hidden="true"></div>
       </div>
 
       <div class="detail-body">
         <div class="detail-poster-col">
           <div class="poster-wrap" id="detail-poster-wrap">
             <img id="detail-poster" alt="" loading="lazy" width="500" height="750" decoding="async">
+            <span class="poster-fallback" id="detail-poster-fallback" aria-hidden="true"></span>
           </div>
         </div>
 
         <div class="detail-info-col">
           <h2 class="detail-title" id="detail-title"></h2>
           <div class="detail-meta-row" id="detail-meta"></div>
-          <div class="detail-langs" id="detail-langs" hidden></div>
           <p class="detail-overview" id="detail-overview"></p>
 
-          <div class="detail-actions" id="detail-actions"></div>
-          <div class="collection-actions" id="detail-collection-actions" role="group" aria-label="Add to collection"></div>
-
-          <div class="detail-section">
-            <h3 class="trail-heading">Streaming</h3>
-            <div class="region-row" id="region-row"></div>
-            <div class="providers" id="detail-providers"></div>
+          <div class="detail-actions">
+            <div class="detail-actions-links" id="detail-actions"></div>
+            <button type="button" class="btn btn-list" id="detail-list-btn" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+              <span id="detail-list-label">Add to list</span>
+            </button>
           </div>
 
-          <div class="detail-section">
-            <h3 class="trail-heading">Cast</h3>
+          <section class="detail-section detail-watch" aria-labelledby="where-heading">
+            <div class="watch-head">
+              <h3 class="section-label" id="where-heading">Where to watch</h3>
+              <label class="region-inline">
+                <span class="sr-only">Region</span>
+                <select id="detail-region" class="select select-sm"></select>
+              </label>
+            </div>
+            <div class="providers" id="detail-providers"></div>
+          </section>
+
+          <section class="detail-section" aria-labelledby="cast-heading">
+            <h3 class="section-label" id="cast-heading">Cast</h3>
             <div class="cast-rail" id="detail-cast"></div>
             <button type="button" class="see-more-btn" id="see-more-cast" hidden>See full cast</button>
-          </div>
+          </section>
 
-          <div class="detail-footer">
-            <button type="button" class="copy-id-btn" id="copy-slug-btn" title="Copy title slug" data-label="Copy title">
-              <svg class="copy-id-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-              </svg>
-              <svg class="copy-id-check" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M20 6L9 17l-5-5"></path>
-              </svg>
-              <span class="copy-id-text">Copy title</span>
-            </button>
-            <button type="button" class="copy-id-btn" id="copy-id-btn" title="Copy TMDB ID" data-label="Copy ID (DEBUG)">
-              <svg class="copy-id-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-              </svg>
-              <svg class="copy-id-check" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M20 6L9 17l-5-5"></path>
-              </svg>
-              <span class="copy-id-text">Copy ID (DEBUG)</span>
-            </button>
-          </div>
+          <section class="detail-section detail-facts" id="detail-facts" hidden aria-labelledby="facts-heading">
+            <h3 class="section-label" id="facts-heading">Details</h3>
+            <dl class="facts" id="detail-facts-list"></dl>
+          </section>
         </div>
       </div>
     </div>
@@ -401,9 +410,9 @@
 
   <!-- ============ ACTOR OVERLAY ============ -->
   <div class="overlay" id="actor-overlay" aria-hidden="true">
-    <div class="overlay-card actor-card-overlay" role="dialog" aria-modal="true">
+    <div class="overlay-card actor-card-overlay" role="dialog" aria-modal="true" aria-label="Person">
       <button class="overlay-close" id="actor-close" aria-label="Close">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>
       </button>
       <div class="actor-content" id="actor-content"></div>
     </div>
@@ -411,112 +420,91 @@
 
   <!-- ============ CAST/PEOPLE GRID OVERLAY ============ -->
   <div class="overlay" id="cast-grid-overlay" aria-hidden="true">
-    <div class="overlay-card cast-grid-card" role="dialog" aria-modal="true">
+    <div class="overlay-card cast-grid-card" role="dialog" aria-modal="true" aria-label="Full list">
       <button class="overlay-close" id="cast-grid-close" aria-label="Close">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>
       </button>
       <div id="cast-grid-content"></div>
     </div>
   </div>
 
-  <!-- ============ MY COLLECTION OVERLAY ============ -->
+  <!-- ============ MY LIST OVERLAY ============ -->
   <div class="overlay" id="collection-overlay" aria-hidden="true">
     <div class="overlay-card collection-card" role="dialog" aria-modal="true" aria-labelledby="collection-title">
       <button class="overlay-close" id="collection-close" aria-label="Close">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>
       </button>
       <div class="collection-head">
-        <h2 class="collection-title" id="collection-title">My Collection</h2>
+        <h2 class="collection-title" id="collection-title">My list</h2>
         <div class="collection-io">
-          <button type="button" class="io-btn" id="collection-import">
+          <button type="button" class="btn btn-sm" id="collection-import">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"></path></svg>
             <span>Import</span>
           </button>
-          <button type="button" class="io-btn" id="collection-export">
+          <button type="button" class="btn btn-sm" id="collection-export">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path></svg>
             <span>Export</span>
           </button>
           <input type="file" id="collection-import-input" accept="application/json,.json" hidden>
         </div>
       </div>
-      <div class="collection-tabs" id="collection-tabs" role="tablist"></div>
+      <div class="collection-tabs" id="collection-tabs" role="tablist" aria-label="Filter your list"></div>
       <p class="collection-status" id="collection-status" hidden></p>
-      <div class="collection-body" id="collection-body"></div>
+      <div class="collection-body" id="collection-body" role="tabpanel"></div>
     </div>
   </div>
 
-  <!-- ============ ADBLOCK PROMPT OVERLAY ============ -->
-  <div class="overlay" id="adblock-overlay" aria-hidden="true">
-    <div class="overlay-card adblock-card" role="dialog" aria-modal="true" aria-labelledby="adblock-title">
-      <button class="overlay-close" id="adblock-close" aria-label="Close">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>
-      </button>
-      <div class="adblock-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-          <path d="M9 12l2 2 4-4"></path>
-        </svg>
-      </div>
-      <h2 class="adblock-title" id="adblock-title">One quick thing</h2>
-      <p class="adblock-desc">The streaming page shows ads and pop-ups. We recommend installing <strong>uBlock Origin</strong> - a free, open-source ad blocker trusted by millions - before continuing. It only takes a moment.</p>
-
-      <button type="button" class="adblock-have" id="adblock-have-it">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
-        I already have an adblocker
-      </button>
-
-      <div class="adblock-buttons">
-        <a class="adblock-btn" id="adblock-chrome" href="https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh" target="_blank" rel="noopener">
-          <svg class="adblock-btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path></svg>
-          <span class="adblock-btn-lines">
-            <span class="adblock-btn-title">Install for Chrome, Edge, Brave, Opera</span>
-            <span class="adblock-btn-sub">Chrome Web Store - chromewebstore.google.com</span>
-          </span>
-        </a>
-        <a class="adblock-btn" id="adblock-firefox" href="https://addons.mozilla.org/addon/ublock-origin/" target="_blank" rel="noopener">
-          <svg class="adblock-btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path></svg>
-          <span class="adblock-btn-lines">
-            <span class="adblock-btn-title">Install for Firefox</span>
-            <span class="adblock-btn-sub">Firefox Add-ons - addons.mozilla.org</span>
-          </span>
-        </a>
-      </div>
-
-      <div class="adblock-footer">
-        <label class="adblock-dismiss">
-          <input type="checkbox" id="adblock-dont-show">
-          <span>Don't show this again</span>
-        </label>
-        <button type="button" class="adblock-continue" id="adblock-continue">
-          Continue to site
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"></path></svg>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ============ MORE-INFO OVERLAY (regions + VPN list) ============ -->
+  <!-- ============ MORE-INFO OVERLAY (regions + VPN list, languages) ============ -->
   <div class="overlay" id="info-overlay" aria-hidden="true">
-    <div class="overlay-card info-card" role="dialog" aria-modal="true">
+    <div class="overlay-card info-card" role="dialog" aria-modal="true" aria-label="More info">
       <button class="overlay-close" id="info-close" aria-label="Close">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>
       </button>
       <div id="info-content"></div>
     </div>
   </div>
 
+  <!-- ============ AD-BLOCKER HEADS-UP (before an outbound Watch link) ============ -->
+  <div class="overlay" id="adblock-overlay" aria-hidden="true">
+    <div class="overlay-card adblock-card" role="dialog" aria-modal="true" aria-labelledby="adblock-title" aria-describedby="adblock-desc">
+      <button class="overlay-close" id="adblock-close" aria-label="Cancel">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+      </button>
+      <h2 class="adblock-title" id="adblock-title">Heads up: this site has pop-up ads</h2>
+      <p class="adblock-desc" id="adblock-desc">The watch site isn't run by Stash and shows ads and pop-ups. An ad blocker such as uBlock Origin keeps them out.</p>
+      <p class="adblock-get">Get uBlock Origin for
+        <a href="https://addons.mozilla.org/firefox/addon/ublock-origin/" target="_blank" rel="noopener">Firefox</a> or
+        <a href="https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh" target="_blank" rel="noopener">Chrome, Edge &amp; Brave (Lite)</a>.</p>
+      <div class="adblock-footer">
+        <label class="adblock-dismiss">
+          <input type="checkbox" id="adblock-dont-show">
+          <span>Don't show again</span>
+        </label>
+        <button type="button" class="btn btn-primary" id="adblock-continue">Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ ADD-TO-LIST MENU (shared by cards and the detail view) ============ -->
+  <div class="list-menu" id="list-menu" role="dialog" aria-label="Add to list" hidden>
+    <div class="list-menu-group" role="group" aria-labelledby="list-menu-status">
+      <span class="list-menu-label" id="list-menu-status">Status</span>
+      <div class="list-menu-row" data-group="status"></div>
+    </div>
+    <div class="list-menu-group" role="group" aria-labelledby="list-menu-opinion">
+      <span class="list-menu-label" id="list-menu-opinion">Your opinion</span>
+      <div class="list-menu-row" data-group="opinion"></div>
+    </div>
+  </div>
 
   <!-- Entry point for the ES module graph (see js/main.js for the module map).
        type="module" is deferred by default, so `els` can resolve its DOM refs
        at evaluation time and the DOMContentLoaded init listener still fires. -->
   <script type="module" src="js/main.js"></script>
 
-  <!-- Vercel Web Analytics (visitors + page views). Served same-origin from
-       /_vercel/insights/ once Web Analytics is enabled for the project, so it
-       satisfies the strict script-src 'self' / connect-src 'self' CSP. The
-       official snippet's inline window.va shim is omitted on purpose: it would
-       violate script-src 'self' (no 'unsafe-inline'), and it's only needed to
-       queue custom events fired before this script loads — not for pageviews. -->
+  <!-- Vercel Web Analytics, served same-origin from /_vercel/insights/ so it
+       satisfies script-src 'self'. The official inline window.va shim is
+       omitted on purpose (it would need 'unsafe-inline'). -->
   <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>

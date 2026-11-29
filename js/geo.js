@@ -30,15 +30,29 @@ function timezoneCountry() {
     return TZ_TO_COUNTRY[tz] || null;
   } catch { return null; }
 }
+/* Detect the visitor's country for the default region. The browser's
+   timezone answers this for most people without any network request, so it
+   goes first; only when the timezone isn't in the table do we ask an IP
+   lookup service (which sends the visitor's IP to that third party — see
+   legal.html). The detected value is only a default: picking a region in
+   the filters or the detail view overrides it. */
 function fetchCountry() {
-  const ok = (c) => { if (!c) throw new Error('empty'); return String(c).trim().toUpperCase(); };
-  // Cloudflare trace first - worked reliably on Chrome in user testing
-  const t1 = () => fetch('https://www.cloudflare.com/cdn-cgi/trace').then(r=>r.text()).then(t=>ok(t.match(/loc=([A-Z]{2})/)?.[1]));
-  const t2 = () => fetch('https://ipwho.is/').then(r=>r.json()).then(d=>ok(d.country_code));
-  const t3 = () => fetch('https://api.country.is/').then(r=>r.json()).then(d=>ok(d.country));
-  // Network-free fallback - Firefox often blocks all three above due to CORS
-  const tz = () => Promise.resolve(timezoneCountry()).then(ok);
-  return t1().catch(()=>t2()).catch(()=>t3()).catch(()=>tz()).catch(() => 'US');
+  /* Third-party responses end up in the UI and in API params, so accept only a
+     two-letter code. */
+  const ok = (c) => {
+    const code = String(c ?? '').trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code)) throw new Error('bad country');
+    return code;
+  };
+  const fromTz = timezoneCountry();
+  if (fromTz) return Promise.resolve(fromTz);
+  /* A hanging endpoint would otherwise leave the region on "…" for good;
+     time out and fall through to the next tier. */
+  const get = (url) => fetch(url, { signal: AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined });
+  const t1 = () => get('https://www.cloudflare.com/cdn-cgi/trace').then(r=>r.text()).then(t=>ok(t.match(/loc=([A-Z]{2})/)?.[1]));
+  const t2 = () => get('https://ipwho.is/').then(r=>r.json()).then(d=>ok(d.country_code));
+  const t3 = () => get('https://api.country.is/').then(r=>r.json()).then(d=>ok(d.country));
+  return t1().catch(()=>t2()).catch(()=>t3()).catch(() => 'US');
 }
 function fetchRegions() {
   if (state.allRegions.length) return Promise.resolve(state.allRegions);

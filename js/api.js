@@ -1,11 +1,12 @@
 import {
-  ANIME_GENRE_ID, ANIME_LANG, API_KEY, DEFAULT_SORT, DISCOVER_TYPES, MAX_PAGE,
+  ANIME_GENRE_ID, ANIME_LANG, API_KEY, DEFAULT_SORT, DISCOVER_TYPES, MAX_GRID_CARDS, MAX_PAGE,
   NSFW_BLOCK_KEYWORDS, SERVICES, SORT_COMPARATORS, TMDB
 } from './config.js';
-import { renderResults, setStatus } from './render.js';
-import { state } from './state.js';
+import { refreshStatus, renderResults, setStatus } from './render.js';
+import { recheckSentinel } from './scroll.js';
+import { els, isLanding, state } from './state.js';
 import { dateOf, yearOf } from './fields.js';
-import { isAnime, isExplicit, tmdbJson } from './util.js';
+import { isAnime, isExplicit, isUnreleased, tmdbJson, todayIso } from './util.js';
 
 /* ---------- 6. FETCH DISPATCH ---------- */
 function buildDiscoverParams(mediaType) {
@@ -13,7 +14,7 @@ function buildDiscoverParams(mediaType) {
   p.set('api_key', API_KEY);
   p.set('page', state.page);
   p.set('include_adult', state.adultOnly);
-  p.set('sort_by', state.sort);
+  p.set('sort_by', discoverSort(mediaType));
 
   // NSFW off → block known explicit-content keywords at the API layer.
   if (!state.adultOnly) p.set('without_keywords', NSFW_BLOCK_KEYWORDS);
@@ -33,21 +34,27 @@ function buildDiscoverParams(mediaType) {
     else                       p.set('first_air_date.gte', `${state.yearMin}-01-01`);
   }
   const cy = new Date().getFullYear();
-  if (state.yearMax < cy) {
-    if (mediaType === 'movie') p.set('primary_release_date.lte', `${state.yearMax}-12-31`);
-    else                       p.set('first_air_date.lte', `${state.yearMax}-12-31`);
-  }
+  const dateLte = mediaType === 'movie' ? 'primary_release_date.lte' : 'first_air_date.lte';
+  if (state.yearMax < cy) p.set(dateLte, `${state.yearMax}-12-31`);
+  /* Newest with no upper bound surfaces placeholder records dated years ahead
+     (2099, 2035…), so cap it at today. */
+  else if (state.sort === 'primary_release_date.desc' || state.releasedOnly) p.set(dateLte, todayIso());
 
   // Rating range
   if (state.ratingMin > 0)  p.set('vote_average.gte', state.ratingMin);
   if (state.ratingMax < 10) p.set('vote_average.lte', state.ratingMax);
-  if (state.sort === 'vote_average.desc') p.set('vote_count.gte', '50');
+  /* A minimum rating without a vote floor fills the grid with titles that
+     have one or two 10/10 votes. Top rated needs a much higher floor, or its
+     "Top 01" ribbons go to obscure titles with a few dozen votes; shows get
+     far fewer votes than films, so their floor is lower. */
+  if (state.sort === 'vote_average.desc') p.set('vote_count.gte', mediaType === 'movie' ? '500' : '200');
+  else if (state.ratingMin > 0)           p.set('vote_count.gte', '20');
 
   // Providers + region
   const expandedProviders = state.servicesAll ? '' : expandProviders(state.serviceVals);
   if (expandedProviders) {
-    const region = (state.locationOnly && state.userRegion) ? state.userRegion : 'US';
-    p.set('watch_region', region);
+    // Services are always looked up in the selected region (was: US unless "My location").
+    p.set('watch_region', state.userRegion || 'US');
     p.set('with_watch_providers', expandedProviders);
     p.set('with_watch_monetization_types', 'flatrate|free|ads|rent|buy');
   } else if (state.locationOnly && state.userRegion) {
@@ -56,6 +63,14 @@ function buildDiscoverParams(mediaType) {
   }
 
   return p.toString();
+}
+/* /discover/tv has no primary_release_date or revenue sort and silently falls
+   back to popularity for them, so translate the shared sort keys per endpoint. */
+function discoverSort(mediaType) {
+  if (mediaType !== 'tv') return state.sort;
+  if (state.sort.startsWith('primary_release_date.')) return state.sort.replace('primary_release_date', 'first_air_date');
+  if (state.sort === 'revenue.desc') return DEFAULT_SORT;
+  return state.sort;
 }
 function expandProviders(vals) {
   const set = new Set();
@@ -95,22 +110,67 @@ function inYearRange(item) {
   return y >= state.yearMin && y <= state.yearMax;
 }
 
-let lastFetchAt = 0, pendingTimer = null;
+/* `fetchGen` identifies the result set currently on screen. Every reset (new
+   query or filter) bumps it, and each request carries the generation it was
+   started under, so a response for the previous query/filters that lands late
+   is dropped instead of being painted into — or appended onto — the new grid. */
+let lastFetchAt = 0, pendingTimer = null, pendingAppend = true, fetchGen = 0;
 function fetchMedia(append=false) {
   // Throttle: at most one request per 400ms
   const now = Date.now();
   const wait = Math.max(0, 400 - (now - lastFetchAt));
-  if (pendingTimer) clearTimeout(pendingTimer);
-  pendingTimer = setTimeout(() => { lastFetchAt = Date.now(); pendingTimer = null; runFetch(append); }, wait);
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    /* A pending reset must win over a later append, or the new filters' page 1
+       is never requested. */
+    if (append && !pendingAppend) { append = false; state.page = 1; }
+  }
+  if (!append) fetchGen++;
+  // Dim the old results right away, not after the throttle delay.
+  if (!append && els.grid.children.length) setStale(true);
+  pendingAppend = append;
+  state.appendFailed = false;
+  /* Mark loading as soon as a fetch is scheduled, not when it starts, so the
+     scroll observer and Load more can't queue a second one inside the
+     throttle window. */
+  state.loading = true;
+  const gen = fetchGen;
+  pendingTimer = setTimeout(() => { lastFetchAt = Date.now(); pendingTimer = null; runFetch(append, gen); }, wait);
 }
 
-function runFetch(append) {
-  if (state.page > MAX_PAGE) { state.exhausted = true; setStatus(''); return; }
-  state.loading = true;
-  setStatus('loading');
+/* While a new query/filter loads, the old results stay on screen, dimmed and
+   inert, with a thin progress bar — instead of blanking the grid (and
+   collapsing the page) for a spinner. The first load has nothing to dim and
+   keeps the spinner. */
+function setStale(on) {
+  els.grid.classList.toggle('is-stale', on);
+  els.grid.inert = on;
+  els.peopleStrip.inert = on;
+  els.progress.classList.toggle('is-active', on);
+}
 
-  if (state.query) runSearch(append);
-  else             runDiscover(append);
+function runFetch(append, gen) {
+  if (state.page > MAX_PAGE) { state.exhausted = true; state.loading = false; setStatus(''); return; }
+  if (!append && els.grid.children.length) { setStale(true); setStatus(''); }
+  else setStatus('loading');
+
+  if (state.query)      runSearch(append, gen);
+  else if (isLanding()) runTrending(append, gen);
+  else                  runDiscover(append, gen);
+}
+
+/* Landing page: TMDB's weekly trending list. It takes no filters, which is
+   why it's only used when none are set (see isLanding). */
+function runTrending(append, gen) {
+  tmdbJson(`${TMDB}/trending/all/week?api_key=${API_KEY}&page=${state.page}`)
+    .then(d => {
+      const media = (d.results || [])
+        .filter(x => x.media_type === 'movie' || x.media_type === 'tv')
+        .filter(x => !isExplicit(x))
+        .filter(x => !state.releasedOnly || !isUnreleased(x));
+      commitResults(media, [], append, false, state.page < Math.min(d.total_pages || 1, MAX_PAGE), gen);
+    })
+    .catch(() => commitResults([], [], append, true, false, gen));
 }
 
 // For anime type: use multi search then post-filter
@@ -128,6 +188,7 @@ function applySearchFilters(results, t) {
     .map(m => ({ ...m, media_type: m.media_type || (t === 'tv' ? 'tv' : 'movie') }));
   if (state.type === 'anime') arr = arr.filter(isAnime);
   if (!state.adultOnly)       arr = arr.filter(x => !isExplicit(x));
+  if (state.releasedOnly)     arr = arr.filter(x => !isUnreleased(x));
   if (yearFilterActive())     arr = arr.filter(inYearRange);
   return arr;
 }
@@ -150,12 +211,13 @@ async function collectSearchPages(t) {
     if (media.length || !more || skims >= SEARCH_SKIM_MAX_PAGES) break;
     page++;
   }
-  // Resume the next append after the last page actually consumed, not the first.
-  state.page = page;
-  return { media, more };
+  /* Resume the next append after the last page actually consumed, not the
+     first. Returned rather than written to state here, so a stale response
+     can't move the paging of whatever query replaced it. */
+  return { media, more, page };
 }
 
-function runSearch(append) {
+function runSearch(append, gen) {
   const t = state.type;
 
   const personPromise = (state.page === 1 && !append)
@@ -171,10 +233,10 @@ function runSearch(append) {
     .catch(() => { failed = true; return { media: [], more: false }; });
 
   Promise.all([personPromise, mediaPromise])
-    .then(([people, res]) => commitResults(res.media, people, append, failed, res.more));
+    .then(([people, res]) => commitResults(res.media, people, append, failed, res.more, gen, res.page));
 }
 
-function runDiscover(append) {
+function runDiscover(append, gen) {
   const mediaTypes = DISCOVER_TYPES[state.type] || DISCOVER_TYPES.all;
   /* 'all' fans out to movie + tv. Only call the page a failure when every leg
      failed — one surviving half is still a usable result set. */
@@ -189,14 +251,24 @@ function runDiscover(append) {
     // Belt-and-braces: client-side post-filter even with without_keywords on,
     // since TMDB's keyword tagging is incomplete.
     if (!state.adultOnly) media = media.filter(x => !isExplicit(x));
-    commitResults(media, [], append, failures === mediaTypes.length);
+    commitResults(media, [], append, failures === mediaTypes.length, null, gen);
   });
 }
 
 /* Shared tail for both fetch paths: land the results, update the paging flags,
    repaint. `people` is ignored when appending — the strip is first-page only.
    `failed` distinguishes "TMDB is unreachable" from "TMDB returned nothing". */
-function commitResults(media, people, append, failed = false, more = null) {
+function commitResults(media, people, append, failed = false, more = null, gen = fetchGen, page = null) {
+  if (gen !== fetchGen) return;   // superseded by a newer query/filter change
+  if (page != null) state.page = page;
+  const wasStale = els.grid.classList.contains('is-stale');
+  setStale(false);
+  if (!append) state.capped = false;
+  /* TMDB pages overlap when its ranking shifts between requests (trending
+     especially), so the same title could appear twice in the grid. */
+  const keyOf = (x) => `${x.media_type}:${x.id}`;
+  const seen = new Set(append ? state.cache.map(keyOf) : []);
+  media = media.filter(x => { const k = keyOf(x); if (seen.has(k)) return false; seen.add(k); return true; });
   if (append) {
     state.cache.push(...media);
   } else {
@@ -208,12 +280,42 @@ function commitResults(media, people, append, failed = false, more = null) {
      would stop paging early. Discover filters server-side, so it keeps the
      simple check. */
   state.exhausted = more === null ? media.length === 0 : !more;
+  /* A failed append isn't the end of the list: roll the page back so Load
+     more retries it, and pause auto-paging so it doesn't retry in a loop. */
+  if (failed && append) { state.exhausted = false; state.page = Math.max(1, state.page - 1); state.appendFailed = true; }
   state.loading = false;
   state.hasFetched = true;
+  /* Consecutive appends that turned up nothing. Auto-paging stops after a few
+     so a narrow client-side filter can't walk hundreds of search pages on
+     its own; Load more takes over (see autoPagingActive). */
+  const before = append ? els.grid.children.length : 0;
   /* Don't strand the user on a half-loaded page: an append that failed keeps
      whatever is already on screen and just stops paging. */
   state.fetchFailed = failed && !state.cache.length;
+  /* Past MAX_GRID_CARDS, stop: the page gets heavy and narrowing the filters
+     is the better way to find something. */
+  if (state.cache.length >= MAX_GRID_CARDS) {
+    state.cache.length = MAX_GRID_CARDS;
+    state.capped = true;
+    state.exhausted = true;
+  }
   renderResults({ append });
+  /* New results replaced dimmed old ones: if the user had scrolled down the
+     old list, bring the top of the new one into view. */
+  if (wasStale) {
+    const top = els.grid.getBoundingClientRect().top + window.scrollY - 160;
+    if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+  }
+  /* Count what actually reached the grid, not what TMDB returned: if a batch
+     was filtered out or its markup was refused, the sentinel hasn't moved and
+     re-checking would page on forever. */
+  const gained = els.grid.children.length - before;
+  if (!failed) state.emptyStreak = gained > 0 ? 0 : (append ? state.emptyStreak + 1 : 1);
+  refreshStatus();
+  /* The observer only fires when the sentinel crosses its margin. If this page
+     left it inside the margin (few or no cards survived, or a tall screen),
+     no further callback would ever come. */
+  recheckSentinel();
 }
 
 const sortLocally = (arr) =>
@@ -222,5 +324,5 @@ const sortLocally = (arr) =>
 export {
   buildDiscoverParams, expandProviders, buildSearchParams, currentYear, yearFilterActive,
   inYearRange, searchUrl, applySearchFilters, collectSearchPages, lastFetchAt, fetchMedia,
-  runFetch, runSearch, runDiscover, commitResults, sortLocally
+  runFetch, runSearch, runDiscover, runTrending, commitResults, sortLocally
 };

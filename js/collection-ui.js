@@ -4,31 +4,35 @@ import {
 } from './collection.js';
 import { showDetail } from './detail.js';
 import { showOverlay } from './overlays.js';
-import { attachImageLoaders, refreshCardStates, renderCard } from './render.js';
+import { attachImageLoaders, refreshCardStates, renderCard, staggerIn } from './render.js';
+import { overlayOpened } from './router.js';
 import { els, qs, qsa, state } from './state.js';
 
 /* ---------- 13b. COLLECTION OVERLAY + IMPORT/EXPORT ---------- */
-let collectionTab = 'all';
+let collectionTab = 'want';
 /* Owned here; the tab click handler lives in the init wiring, so it goes
    through these rather than reaching across modules. */
 function setCollectionTab(t) { collectionTab = t; }
 const getCollectionTab = () => collectionTab;
-/* Tabs are "All" plus one per collection action, in the order the user is most
-   likely to want them. Labels come from COLLECTION_ACTIONS except where the tab
-   reads better pluralised. */
+/* Tabs: All, then status, then opinion — the same two groups as the list
+   menu. Labels come from COLLECTION_ACTIONS except where a plural reads better. */
 const TAB_LABEL_OVERRIDES = { favourite: 'Favourites' };
 const COLLECTION_TABS = [
   { key: 'all', label: 'All' },
-  ...['want', 'favourite', 'watching', 'watched', 'liked', 'disliked'].map(key => ({
+  ...['want', 'watching', 'watched', 'favourite', 'liked', 'disliked'].map(key => ({
     key,
     label: TAB_LABEL_OVERRIDES[key] || COLLECTION_ACTIONS.find(a => a.key === key).label,
   })),
 ];
 
-function openCollection() {
-  collectionTab = 'want';
+/* Opens on "Want to watch" — what people come to their list for. If that
+   tab is empty it falls back to All, so a list of only favourites doesn't
+   open on "Nothing in this tab". */
+function openCollection({ fromRoute = false } = {}) {
+  setCollectionTab(getCounts().want > 0 ? 'want' : 'all');
   renderCollection();
   showOverlay(els.collectionOverlay);
+  if (!fromRoute) overlayOpened(els.collectionOverlay);
 }
 
 /* Seed state.detailOverrides from a collection entry then open the detail
@@ -46,19 +50,27 @@ function openDetailFromCollection(id, mt) {
 function renderCollectionTabs() {
   const counts = getCounts();
   const countOf = (k) => k === 'all' ? counts.total : counts[k] || 0;
-  els.collectionTabs.innerHTML = COLLECTION_TABS.map(t => `
-    <button type="button" class="coll-tab${t.key === collectionTab ? ' is-active' : ''}"
-      data-tab="${t.key}" role="tab" aria-selected="${t.key === collectionTab ? 'true' : 'false'}">
+  /* Roving tabindex: one tab stop for the strip, arrow keys move within it
+     (wired in main.js). The panel is labelled by the active tab. */
+  els.collectionTabs.innerHTML = COLLECTION_TABS.map(t => {
+    const on = t.key === collectionTab;
+    return `
+    <button type="button" class="coll-tab${on ? ' is-active' : ''}" id="coll-tab-${t.key}"
+      data-tab="${t.key}" role="tab" aria-selected="${on}" aria-controls="collection-body" tabindex="${on ? 0 : -1}">
       <span class="coll-label">${t.label}</span>
-      <span class="coll-tab-count" aria-hidden="true">${countOf(t.key)}</span>
-    </button>`).join('');
+      <span class="coll-tab-count">${countOf(t.key)}</span>
+    </button>`;
+  }).join('');
+  els.collectionBody.setAttribute('aria-labelledby', `coll-tab-${collectionTab}`);
 }
 function updateCollectionTabActive() {
   qsa('.coll-tab', els.collectionTabs).forEach(t => {
     const active = t.dataset.tab === collectionTab;
     t.classList.toggle('is-active', active);
     t.setAttribute('aria-selected', active ? 'true' : 'false');
+    t.tabIndex = active ? 0 : -1;
   });
+  els.collectionBody.setAttribute('aria-labelledby', `coll-tab-${collectionTab}`);
 }
 /* Entries matching the active tab. Tab keys other than 'all' are
    collection-action keys, so one predicate covers them. */
@@ -75,8 +87,8 @@ let renderedKeys = [];
 function collectionEmptyHtml() {
   const total = Object.keys(loadCollection().items).length;
   return total === 0
-    ? `<strong>Your collection is empty.</strong><span>Open a movie or show, then tap a heart, bookmark, play or check icon to start collecting.</span>`
-    : `<strong>Nothing here yet.</strong><span>Try a different tab - or add something from a movie or show card.</span>`;
+    ? `<strong>Your list is empty</strong><span>Use the bookmark on any movie or show to mark it as want to watch, watching or watched, or to rate it.</span>`
+    : `<strong>Nothing in this tab</strong><span>Try another tab, or add something from a movie or show.</span>`;
 }
 
 /* Full rebuild. Only for opening the overlay and switching tabs, where the
@@ -91,8 +103,9 @@ function renderCollectionBody() {
   }
 
   renderedKeys = filtered.map(entryKey);
-  const html = filtered.map((e, i) => renderCard(itemFromEntry(e), i, false)).join('');
+  const html = filtered.map(e => renderCard(itemFromEntry(e))).join('');
   els.collectionBody.innerHTML = `<div class="grid">${html}</div>`;
+  staggerIn(Array.from(qs('.grid', els.collectionBody).children));
   attachImageLoaders(els.collectionBody);
 }
 
@@ -129,7 +142,7 @@ function syncCollectionBody(key = null) {
   // Add cards that newly match. They were just actioned, so they lead.
   const added = [...present.keys()].filter(k => !rendered.has(k));
   if (added.length) {
-    const html = added.map((k, i) => renderCard(itemFromEntry(present.get(k)), i, false)).join('');
+    const html = added.map(k => renderCard(itemFromEntry(present.get(k)))).join('');
     grid.insertAdjacentHTML('afterbegin', html);
     renderedKeys = [...added, ...renderedKeys];
     attachImageLoaders(Array.from(grid.children).slice(0, added.length));
@@ -179,7 +192,7 @@ function exportCollection() {
   const a = document.createElement('a');
   const stamp = new Date().toISOString().slice(0, 10);
   a.href = url;
-  a.download = `msearch-collection-${stamp}.json`;
+  a.download = `stash-list-${stamp}.json`;   // the importer accepts old msearch-* exports too
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -210,25 +223,10 @@ function importCollection(file) {
 }
 
 
-/* ---------- 13c. ADBLOCK PROMPT ----------
-   Intercepts clicks on the .btn-pirate watch button and suggests uBlock Origin
-   first. Suppressed when the user has ticked "Don't show again". The original
-   URL is stashed on the continue button so we can window.open it on confirm. */
-const ADBLOCK_SKIP_KEY = 'msearch-adblock-skip';
-const adblockSkipped = () => {
-  try { return localStorage.getItem(ADBLOCK_SKIP_KEY) === '1'; } catch { return false; }
-};
-function showAdblockPrompt(url) {
-  els.adblockContinue.dataset.url = url || '';
-  els.adblockDontShow.checked = false;
-  showOverlay(els.adblockOverlay);
-}
-
 export {
   collectionTab, setCollectionTab, getCollectionTab, TAB_LABEL_OVERRIDES,
   COLLECTION_TABS, openCollection, openDetailFromCollection, renderCollectionTabs,
   updateCollectionTabActive, renderCollectionBody, syncCollectionBody, updateCollectionCounts,
   collectionItemsForTab, renderCollection, setCollectionStatus,
-  exportCollection, importCollection, ADBLOCK_SKIP_KEY, adblockSkipped,
-  showAdblockPrompt
+  exportCollection, importCollection
 };

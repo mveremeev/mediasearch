@@ -1,5 +1,5 @@
 import { dateOf, yearOf } from './fields.js';
-import { getMediaType } from './util.js';
+import { getMediaType, safeImgPath } from './util.js';
 
 /* ---------- 4b. COLLECTION ----------
    Personal library kept entirely in localStorage. One entry per (mediaType,id).
@@ -55,6 +55,43 @@ function applyCollectionAction(item, key) {
    that mutates it must call saveCollection() to persist and notify. Every
    mutator below does. */
 let collectionCache = null;
+
+/* Everything in an entry ends up in card markup, so stored and imported
+   entries are rebuilt from known fields with known shapes instead of being
+   trusted as-is. Returns null for anything that isn't a real entry, including
+   one whose map key doesn't match its own id/type. */
+const STATUS_KEYS = new Set(['want', 'watching', 'watched']);
+const RATING_KEYS = new Set(['liked', 'disliked']);
+function sanitizeEntry(key, e) {
+  if (!e || typeof e !== 'object') return null;
+  const mediaType = e.mediaType;
+  const id = Number(e.id);
+  if ((mediaType !== 'movie' && mediaType !== 'tv') || !Number.isInteger(id) || id <= 0) return null;
+  if (key !== collectionKey(id, mediaType)) return null;
+  const year = String(e.year ?? '');
+  const time = (t) => (Number.isFinite(t) && t > 0) ? t : Date.now();
+  return {
+    id,
+    mediaType,
+    title: typeof e.title === 'string' ? e.title.slice(0, 500) : '',
+    posterPath: safeImgPath(e.posterPath),
+    year: /^\d{1,4}$/.test(year) ? year : '',
+    favourite: e.favourite === true,
+    status: STATUS_KEYS.has(e.status) ? e.status : null,
+    rating: RATING_KEYS.has(e.rating) ? e.rating : null,
+    addedAt: time(e.addedAt),
+    updatedAt: time(e.updatedAt),
+  };
+}
+function sanitizeItems(items) {
+  const out = {};
+  Object.entries(items || {}).forEach(([key, e]) => {
+    if (UNSAFE_KEYS.has(key)) return;
+    const clean = sanitizeEntry(key, e);
+    if (clean) out[key] = clean;
+  });
+  return out;
+}
 /* Drop the memoised copy so the next loadCollection() re-reads localStorage.
    Used by the cross-tab `storage` listener, which lives in the init wiring. */
 function invalidateCollectionCache() { collectionCache = null; }
@@ -63,8 +100,8 @@ function loadCollection() {
   collectionCache = { version: COLLECTION_VER, items: {} };
   try {
     const parsed = JSON.parse(localStorage.getItem(COLLECTION_KEY) || 'null');
-    if (parsed && typeof parsed === 'object' && parsed.items) {
-      collectionCache = { version: parsed.version || COLLECTION_VER, items: parsed.items };
+    if (parsed && typeof parsed === 'object' && parsed.items && typeof parsed.items === 'object') {
+      collectionCache = { version: parsed.version || COLLECTION_VER, items: sanitizeItems(parsed.items) };
     }
   } catch { /* corrupt or unavailable — fall back to the empty collection */ }
   return collectionCache;
@@ -88,7 +125,7 @@ function entryFromItem(item) {
     mediaType: getMediaType(item),
     title: item.title || item.name || '',
     posterPath: item.poster_path || '',
-    year: yearOf(dateOf(item)),
+    year: knownYear(item),
     favourite: false,
     status: null,
     rating: null,
@@ -98,14 +135,17 @@ function entryFromItem(item) {
 }
 /* The inverse: a stored entry rebuilt as a sparse TMDB-shaped item, so
    renderCard and showDetail can consume collection data unchanged. */
+/* yearOf returns '-' for a missing date; store '' so it isn't rebuilt as a
+   "--01-01" date later. */
+const knownYear = (item) => { const y = yearOf(dateOf(item)); return y === '-' ? '' : y; };
 const itemFromEntry = (e) => ({
   id: e.id,
   media_type: e.mediaType,
   title: e.title,
   name: e.title,
   poster_path: e.posterPath,
-  release_date:   e.mediaType === 'movie' && e.year ? `${e.year}-01-01` : '',
-  first_air_date: e.mediaType === 'tv'    && e.year ? `${e.year}-01-01` : '',
+  release_date:   e.mediaType === 'movie' && /^\d{4}$/.test(e.year) ? `${e.year}-01-01` : '',
+  first_air_date: e.mediaType === 'tv'    && /^\d{4}$/.test(e.year) ? `${e.year}-01-01` : '',
 });
 function upsertEntry(item, patch) {
   const col = loadCollection();
@@ -117,7 +157,7 @@ function upsertEntry(item, patch) {
     ...base,
     title: base.title || item.title || item.name || '',
     posterPath: base.posterPath || item.poster_path || '',
-    year: base.year || yearOf(dateOf(item)),
+    year: base.year || knownYear(item),
   };
   const next = { ...enriched, ...patch, updatedAt: Date.now() };
   // If the entry no longer represents anything, drop it.
@@ -173,28 +213,30 @@ function mergeImport(incoming) {
   }
   const col = loadCollection();
   let added = 0, updated = 0, skipped = 0;
-  Object.entries(incoming.items).forEach(([key, inc]) => {
+  if (typeof incoming.items !== 'object') return { ok:false, reason:'Not a valid collection file.' };
+  Object.entries(incoming.items).forEach(([key, raw]) => {
     if (UNSAFE_KEYS.has(key)) { skipped++; return; }
-    if (!inc || typeof inc !== 'object' || inc.id == null || !inc.mediaType) { skipped++; return; }
+    const inc = sanitizeEntry(key, raw);
+    if (!inc) { skipped++; return; }
     const existing = Object.prototype.hasOwnProperty.call(col.items, key) ? col.items[key] : undefined;
     if (!existing) {
-      col.items[key] = {
-        favourite: false, status: null, rating: null,
-        addedAt: inc.addedAt || Date.now(),
-        updatedAt: inc.updatedAt || Date.now(),
-        ...inc,
-      };
+      col.items[key] = inc;
       added++;
       return;
     }
     const eUp = existing.updatedAt || 0;
-    const iUp = inc.updatedAt || 0;
+    /* From the raw entry: sanitizeEntry fills a missing timestamp with now,
+       which would make an undated import always win. */
+    const iUp = Number(raw.updatedAt) || 0;
     const newer = iUp > eUp ? inc : existing;
     const merged = {
       ...existing,
-      favourite: newer.favourite ?? existing.favourite,
-      status:    newer.status    ?? existing.status,
-      rating:    newer.rating    ?? existing.rating,
+      /* Verbatim from the newer side: `??` let a status the newer export had
+         cleared (null) fall back to the older value. Both sides are sanitised,
+         so these fields are always present. */
+      favourite: newer.favourite,
+      status:    newer.status,
+      rating:    newer.rating,
       title:      inc.title      || existing.title,
       posterPath: inc.posterPath || existing.posterPath,
       year:       inc.year       || existing.year,

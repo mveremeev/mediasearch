@@ -1,5 +1,5 @@
 import {
-  ADULT_TEXT_HINTS, ANIME_GENRE_ID, ANIME_LANG, GENRE_MOVIE, GENRE_TV, IMG, NO_POSTER,
+  ADULT_TEXT_HINTS, ANIME_GENRE_ID, ANIME_LANG, IMG, NO_POSTER,
   NO_PROFILE, TMDB, nsfwKeywordCache
 } from './config.js';
 import { dateOf, yearOf } from './fields.js';
@@ -9,24 +9,31 @@ import { state } from './state.js';
 const escapeHtml = (s) => { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; };
 const escapeAttr = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
-const posterUrl  = (p, size='w342')  => p ? `${IMG}/${size}${p}` : NO_POSTER;
-const profileUrl = (p, size='w185')  => p ? `${IMG}/${size}${p}` : NO_PROFILE;
-const backdropUrl= (p, size='w1280') => p ? `${IMG}/${size}${p}` : '';
+/* TMDB image paths look like "/abc123.jpg". Anything else (stored or imported
+   data, or a malformed API value) is treated as missing rather than being
+   interpolated into src/srcset attributes. */
+const safeImgPath = (p) => (typeof p === 'string' && /^\/[\w.-]+$/.test(p)) ? p : '';
+
+const posterUrl  = (p, size='w342')  => safeImgPath(p) ? `${IMG}/${size}${p}` : NO_POSTER;
+const backdropUrl= (p, size='w1280') => safeImgPath(p) ? `${IMG}/${size}${p}` : '';
 
 /* posterImg / profileImg / providerImg return either an <img> tag or empty
    string. When state.lowData is on, no <img> is emitted so the browser
-   skips all poster network requests; CSS in styles.css paints the cached
-   LowData.svg as a background on the wrapping container. The fixed
+   skips all poster network requests; the containers show a plain tile with
+   the title (or initials) instead. The fixed
    width/height attributes match the TMDB size and the CSS aspect-ratio,
    which is the most reliable CLS prevention (Lighthouse 0.89 → 0).
    srcset on posters lets the browser pick w185 on cheap viewports and
    w342 / w500 on retina — saves the 161 KiB Lighthouse flagged. */
-function posterImg(path, alt, { eager = false } = {}) {
+function posterImg(path, alt, { eager = false, thumb = false } = {}) {
   if (state.lowData) return '';
   const altA = escapeAttr(alt || '');
   const loading = eager ? 'eager' : 'lazy';
   const fetchprio = eager ? ' fetchpriority="high"' : '';
+  path = safeImgPath(path);
   if (!path) return `<img src="${NO_POSTER}" alt="${altA}" width="342" height="513" loading="${loading}" decoding="async">`;
+  // Filmography thumbnails render at ~54px; w92/w185 is plenty.
+  if (thumb) return `<img src="${IMG}/w92${path}" srcset="${IMG}/w92${path} 92w, ${IMG}/w185${path} 185w" sizes="54px" alt="${altA}" width="92" height="138" loading="lazy" decoding="async">`;
   const w185 = `${IMG}/w185${path}`;
   const w342 = `${IMG}/w342${path}`;
   const w500 = `${IMG}/w500${path}`;
@@ -35,11 +42,13 @@ function posterImg(path, alt, { eager = false } = {}) {
 function profileImg(path, alt) {
   if (state.lowData) return '';
   const altA = escapeAttr(alt || '');
+  path = safeImgPath(path);
   if (!path) return `<img src="${NO_PROFILE}" alt="${altA}" width="185" height="185" loading="lazy" decoding="async">`;
   return `<img src="${IMG}/w185${path}" alt="${altA}" width="185" height="185" loading="lazy" decoding="async">`;
 }
 function providerImg(path, name) {
   // Provider logos: in low-data, CSS shows data-name text fallback via ::before.
+  path = safeImgPath(path);
   if (state.lowData || !path) return '';
   return `<img src="${IMG}/w92${path}" alt="${escapeAttr(name)}" width="92" height="92" loading="lazy" decoding="async">`;
 }
@@ -56,7 +65,7 @@ function tmdbJson(url) {
   });
 }
 
-const formatVotes = (n) => n >= 1000 ? (n/1000).toFixed(n>=10000 ? 0 : 1)+'k' : String(n||0);
+const formatVotes = (v) => { const n = Number(v) || 0; return n >= 1000 ? (n/1000).toFixed(n>=10000 ? 0 : 1)+'k' : String(n); };
 
 /* Shared by the JustWatch fallback URL and the miruro anime search. Diacritics
    are folded and apostrophes dropped outright (so "Don't Look Up" becomes
@@ -68,6 +77,13 @@ const slugify = (str) => (str || '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '');
 
+/* Path/query segment for outbound title links. slugify drops every non-Latin
+   letter, so "劇場版 呪術廻戦 0" would become "0"; when the title has any, use
+   the encoded title itself instead. (Fullwidth Latin folds to ASCII under
+   NFKD and still slugifies.) */
+const hasNonLatinLetters = (t) => /(?![\x00-\x7f])\p{L}/u.test((t || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, ''));
+const titleSlug = (t) => (!hasNonLatinLetters(t) && slugify(t)) || encodeURIComponent(t || '');
+
 /* Inline async placeholders inside the overlays. Styling lives in styles.css
    (.inline-loading / .inline-note) rather than repeated style attributes. */
 const loadingHtml = (text, padded = false) =>
@@ -75,8 +91,13 @@ const loadingHtml = (text, padded = false) =>
 const noteHtml = (text, padded = false) =>
   `<p class="inline-note${padded ? ' is-padded' : ''}">${escapeHtml(text)}</p>`;
 
+/* Not out yet: its release (films) or first-air (shows) date is after today.
+   ISO dates compare correctly as strings. */
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const isUnreleased = (item) => { const d = item.release_date || item.first_air_date || ''; return !!d && d > todayIso(); };
+const formatDate = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
 const getMediaType = (item) => item.media_type || (item.title ? 'movie' : 'tv');
-const getTypeLabel = (mt) => mt === 'movie' ? 'Movie' : mt === 'tv' ? 'Show' : '';
 const isAnime = (item) => {
   const ids = item.genre_ids || (item.genres ? item.genres.map(g => g.id) : []);
   return ids.includes(ANIME_GENRE_ID) && (item.original_language === ANIME_LANG);
@@ -90,35 +111,9 @@ const hasNsfwText = (item) => {
 };
 const hasNsfwKeyword = (item) => nsfwKeywordCache.get(`${getMediaType(item)}:${item.id}`) === true;
 const isExplicit = (item) => !!item.adult || hasNsfwText(item) || hasNsfwKeyword(item);
-const getGenreLabel = (genreIds, mt) => {
-  if (!genreIds?.length) return '';
-  const map = mt === 'movie' ? GENRE_MOVIE : GENRE_TV;
-  return genreIds.map(id => map[id]).filter(Boolean).slice(0, 2).join(', ');
-};
-
-// Year slider 0–100 → 4 segments: 0=All, 0–25 → 0–1800, 25–50 → 1800–1900, 50–75 → 1900–2000, 75–100 → 2000–now
-function sliderToYear(v) {
-  v = Number(v);
-  const cy = new Date().getFullYear();
-  if (v <= 0)  return 0;
-  if (v <= 25) return Math.round((v/25) * 1800);
-  if (v <= 50) return 1800 + Math.round(((v-25)/25) * 100);
-  if (v <= 75) return 1900 + Math.round(((v-50)/25) * 100);
-  return Math.min(cy, 2000 + Math.round(((v-75)/25) * Math.max(1, cy-2000)));
-}
-function yearToSlider(y) {
-  const cy = new Date().getFullYear();
-  y = Math.max(0, Math.min(cy, y));
-  if (y === 0)    return 0;
-  if (y <= 1800)  return Math.round((y/1800) * 25);
-  if (y <= 1900)  return 25 + Math.round(((y-1800)/100) * 25);
-  if (y <= 2000)  return 50 + Math.round(((y-1900)/100) * 25);
-  return 75 + Math.round(((y-2000) / Math.max(1, cy-2000)) * 25);
-}
 
 export {
-  escapeHtml, escapeAttr, posterUrl, profileUrl, backdropUrl, posterImg, profileImg,
-  providerImg, tmdbJson, formatVotes, slugify, loadingHtml, noteHtml,
-  getMediaType, getTypeLabel, isAnime, hasNsfwText, hasNsfwKeyword, isExplicit,
-  getGenreLabel, sliderToYear, yearToSlider
+  escapeHtml, escapeAttr, safeImgPath, posterUrl, backdropUrl, posterImg, profileImg,
+  providerImg, tmdbJson, formatVotes, slugify, hasNonLatinLetters, titleSlug, loadingHtml, noteHtml,
+  getMediaType, isAnime, isUnreleased, todayIso, formatDate, hasNsfwText, hasNsfwKeyword, isExplicit
 };
