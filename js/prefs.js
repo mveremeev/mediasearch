@@ -28,6 +28,7 @@ function savePrefs() {
       autoLoad: state.autoLoad,
       autoLoadBeforeLowData: state.autoLoadBeforeLowData,
       lowData: state.lowData,
+      notifyReleases: state.notifyReleases,
     }));
   } catch {}
 }

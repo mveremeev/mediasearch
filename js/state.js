@@ -19,7 +19,8 @@ const state = {
   userRegion: '',        // the one region (ISO 3166-1) used by filters and "Where to watch"
   regionPicked: false,   // user chose the region; detection no longer overrides it
   allRegions: [],
-  theme: 'system',       // 'system' | 'light' | 'dark'
+  theme: 'system',
+  notifyReleases: true,  // heads-up when a title saved before release comes out       // 'system' | 'light' | 'dark'
   cache: [],             // current media list
   personCache: [],       // current people (search only)
   loading: false,
@@ -62,6 +63,11 @@ const els = {
   settingsMenu:  $('settings-menu'),
   autoloadToggle:$('autoload-toggle'),
   lowdataToggle: $('lowdata-toggle'),
+  notifyToggle:  $('notify-toggle'),
+  toast:         $('toast'),
+  toastText:     $('toast-text'),
+  toastOpen:     $('toast-open'),
+  toastClose:    $('toast-close'),
   loadMoreBtn:   $('load-more'),
   filters:       $('filters'),
   filtersToggle: $('filters-toggle'),

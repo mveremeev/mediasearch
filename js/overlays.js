@@ -15,7 +15,7 @@ const topOverlay = () => qsa('.overlay.active').reduce((top, el) => (!top || zOf
 function setInertExcept(active) {
   Array.from(document.body.children).forEach(child => {
     // The list menu floats above overlays and must stay reachable.
-    if (child.tagName === 'SCRIPT' || child.id === 'list-menu') return;
+    if (child.tagName === 'SCRIPT' || child.id === 'list-menu' || child.id === 'toast') return;
     child.inert = !!active && child !== active;
   });
 }

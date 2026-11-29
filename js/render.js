@@ -1,6 +1,6 @@
 import {
   COLLECTION_ACTIONS, applyCollectionAction, collectionKey, getEntry, isActionActive,
-  itemFromEntry
+  isNewlyReleased, itemFromEntry, patchEntry
 } from './collection.js';
 import {
   API_KEY, DEFAULT_SORT, ICONS, LANG_NAME_MAP, NO_POSTER, NO_PROFILE, NSFW_KEYWORD_IDS,
@@ -178,13 +178,18 @@ function renderCard(item, { idx = 0, ribbon = false, eager = false, showType = t
         ${showRib ? `<div class="ribbon" aria-hidden="true"><span class="ribbon-tag">Top</span><span class="ribbon-num">${String(idx + 1).padStart(2, '0')}</span></div>` : ''}
         ${state.lowData ? `<span class="poster-fallback" aria-hidden="true">${escapeHtml(title)}</span>` : posterImg(item.poster_path, '', { eager })}
         ${nsfw && state.adultOnly ? '<span class="card-adult">18+</span>' : ''}
-        ${isUnreleased(item) ? `<span class="card-upcoming" title="${escapeAttr('Out ' + formatDate(dateOf(item)))}">${mt === 'tv' ? 'Upcoming series' : 'Unreleased'}</span>` : ''}
+        ${isNewlyReleased(entry) ? newTag(title) : ''}
+        ${!isNewlyReleased(entry) && isUnreleased(item) ? `<span class="card-upcoming" title="${escapeAttr('Out ' + formatDate(dateOf(item)))}">${mt === 'tv' ? 'Upcoming series' : 'Unreleased'}</span>` : ''}
         ${listControls(entry, title)}
       </div>
       <h3 class="card-title"><button type="button" class="card-open">${escapeHtml(title)}</button></h3>
       <div class="card-meta">${cardMeta(item, mt, showType)}</div>
     </article>`;
 }
+
+/* "Newly released": saved before release, out now. Removable — the ×
+   dismisses it for good. */
+const newTag = (title) => `<button type="button" class="card-new" aria-label="${escapeAttr(`Newly released. Remove this tag from ${title}`)}">Newly released<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>`;
 
 const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 
@@ -334,12 +339,16 @@ function findItem(id, mt) {
    bookmark on hover devices). Returns true if it handled the event so the
    caller skips opening the card. */
 function handleCollectionActionClick(e) {
-  const btn = e.target.closest('.card-quick-btn, .card-list-btn');
+  const btn = e.target.closest('.card-quick-btn, .card-list-btn, .card-new');
   if (!btn) return false;
   e.stopPropagation();
   e.preventDefault();
   const card = btn.closest('.card');
   if (!card) return true;
+  if (btn.classList.contains('card-new')) {
+    patchEntry(collectionKey(Number(card.dataset.id), card.dataset.type), { newDismissed: true });
+    return true;
+  }
   const item = findItem(Number(card.dataset.id), card.dataset.type);
   if (!item) return true;
   if (btn.classList.contains('card-list-btn')) openListMenu(btn, item);
@@ -367,6 +376,7 @@ function refreshCardStates(root = document, key = null) {
       btn.classList.toggle('is-active', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    if (!isNewlyReleased(entry)) qs('.card-new', card)?.remove();
     const listBtn = qs('.card-list-btn', card);
     if (listBtn) {
       listBtn.classList.toggle('is-saved', isSaved(entry));

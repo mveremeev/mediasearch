@@ -44,6 +44,8 @@ function wireSettings() {
   }));
   els.autoloadToggle.addEventListener('change', () => setAutoLoad(els.autoloadToggle.checked));
   els.lowdataToggle.addEventListener('change', () => setLowData(els.lowdataToggle.checked));
+  els.notifyToggle.checked = state.notifyReleases;
+  els.notifyToggle.addEventListener('change', () => { state.notifyReleases = els.notifyToggle.checked; savePrefs(); });
 }
 
 /* Auto-load: the switch, the [data-autoload] hook and Load more visibility. */

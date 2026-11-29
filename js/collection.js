@@ -1,5 +1,5 @@
 import { dateOf, yearOf } from './fields.js';
-import { getMediaType, safeImgPath } from './util.js';
+import { getMediaType, safeImgPath, todayIso } from './util.js';
 
 /* ---------- 4b. COLLECTION ----------
    Personal library kept entirely in localStorage. One entry per (mediaType,id).
@@ -81,8 +81,17 @@ function sanitizeEntry(key, e) {
     rating: RATING_KEYS.has(e.rating) ? e.rating : null,
     addedAt: time(e.addedAt),
     updatedAt: time(e.updatedAt),
+    /* Release tracking (see js/releases.js): the title's release / first-air
+       date, whether it was saved before that date, and the state of its
+       "Newly released" tag (announced once, removable). */
+    releaseDate: isoDate(e.releaseDate),
+    addedBeforeRelease: typeof e.addedBeforeRelease === 'boolean' ? e.addedBeforeRelease : null,
+    newSeen: e.newSeen === true,
+    newDismissed: e.newDismissed === true,
+    newAt: Number.isFinite(e.newAt) && e.newAt > 0 ? e.newAt : 0,   // when it was first flagged newly released
   };
 }
+const isoDate = (d) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) ? d : '';
 function sanitizeItems(items) {
   const out = {};
   Object.entries(items || {}).forEach(([key, e]) => {
@@ -131,6 +140,10 @@ function entryFromItem(item) {
     rating: null,
     addedAt: Date.now(),
     updatedAt: Date.now(),
+    releaseDate: realDate(item),
+    addedBeforeRelease: realDate(item) ? realDate(item) > todayIso() : null,
+    newSeen: false,
+    newDismissed: false,
   };
 }
 /* The inverse: a stored entry rebuilt as a sparse TMDB-shaped item, so
@@ -138,15 +151,23 @@ function entryFromItem(item) {
 /* yearOf returns '-' for a missing date; store '' so it isn't rebuilt as a
    "--01-01" date later. */
 const knownYear = (item) => { const y = yearOf(dateOf(item)); return y === '-' ? '' : y; };
-const itemFromEntry = (e) => ({
-  id: e.id,
-  media_type: e.mediaType,
-  title: e.title,
-  name: e.title,
-  poster_path: e.posterPath,
-  release_date:   e.mediaType === 'movie' && /^\d{4}$/.test(e.year) ? `${e.year}-01-01` : '',
-  first_air_date: e.mediaType === 'tv'    && /^\d{4}$/.test(e.year) ? `${e.year}-01-01` : '',
-});
+/* Uses the stored release date when there is one; otherwise a year-only
+   stand-in, flagged _approxDate so it's never mistaken for a real date. */
+const itemFromEntry = (e) => {
+  const date = e.releaseDate || (/^\d{4}$/.test(e.year) ? `${e.year}-01-01` : '');
+  return {
+    id: e.id,
+    media_type: e.mediaType,
+    title: e.title,
+    name: e.title,
+    poster_path: e.posterPath,
+    release_date:   e.mediaType === 'movie' ? date : '',
+    first_air_date: e.mediaType === 'tv'    ? date : '',
+    _approxDate: !e.releaseDate,
+  };
+};
+/* A TMDB item's real release / first-air date, or '' for stubs. */
+const realDate = (item) => item._approxDate ? '' : isoDate(dateOf(item));
 function upsertEntry(item, patch) {
   const col = loadCollection();
   const key = collectionKey(item.id, getMediaType(item));
@@ -158,6 +179,9 @@ function upsertEntry(item, patch) {
     title: base.title || item.title || item.name || '',
     posterPath: base.posterPath || item.poster_path || '',
     year: base.year || knownYear(item),
+    releaseDate: base.releaseDate || realDate(item),
+    // Older entries had no date: decide from when it was saved.
+    addedBeforeRelease: base.addedBeforeRelease ?? (realDate(item) ? base.addedAt < Date.parse(realDate(item)) : null),
   };
   const next = { ...enriched, ...patch, updatedAt: Date.now() };
   // If the entry no longer represents anything, drop it.
@@ -193,6 +217,24 @@ function toggleFavourite(item) {
   if (newFav) update.rating = null;
   return upsertEntry(item, update);
 }
+/* Saved before it came out, out now, and the tag hasn't been removed. */
+function isNewlyReleased(entry) {
+  return !!(entry && entry.addedBeforeRelease && entry.releaseDate && entry.releaseDate <= todayIso() && !entry.newDismissed);
+}
+/* Update bookkeeping fields without counting as a user change: no
+   updatedAt bump (that would reorder the list) and no entry creation. */
+function patchEntry(key, patch) {
+  const col = loadCollection();
+  if (!Object.prototype.hasOwnProperty.call(col.items, key)) return;
+  col.items[key] = { ...col.items[key], ...patch };
+  saveCollection(col, key);
+}
+/* My list order: newly released titles first, then most recently changed.
+   A title's flag time counts as a change, so after its tag is removed it
+   stays near the top instead of jumping back to where it was. */
+const listSortKey = (e) => Math.max(e.updatedAt || 0, e.newAt || 0);
+const compareForList = (a, b) =>
+  (isNewlyReleased(b) - isNewlyReleased(a)) || (listSortKey(b) - listSortKey(a));
 function getCounts() {
   const items = Object.values(loadCollection().items);
   const c = { total: items.length };
@@ -242,6 +284,10 @@ function mergeImport(incoming) {
       year:       inc.year       || existing.year,
       addedAt:   Math.min(existing.addedAt || iUp || Date.now(), inc.addedAt || eUp || Date.now()),
       updatedAt: Math.max(eUp, iUp) || Date.now(),
+      releaseDate: inc.releaseDate || existing.releaseDate,
+      addedBeforeRelease: existing.addedBeforeRelease ?? inc.addedBeforeRelease,
+      newSeen: existing.newSeen || inc.newSeen,
+      newDismissed: existing.newDismissed || inc.newDismissed,
     };
     if (JSON.stringify(merged) !== JSON.stringify(existing)) updated++;
     col.items[key] = merged;
@@ -256,5 +302,6 @@ export {
   COLLECTION_KEY, COLLECTION_VER, collectionKey, COLLECTION_ACTIONS, ACTION_FIELD,
   isActionActive, applyCollectionAction, collectionCache, invalidateCollectionCache,
   loadCollection, saveCollection, getEntry, entryFromItem, itemFromEntry, upsertEntry,
-  setEntryStatus, setRating, toggleFavourite, getCounts, UNSAFE_KEYS, mergeImport
+  setEntryStatus, setRating, toggleFavourite, getCounts, UNSAFE_KEYS, mergeImport,
+  isNewlyReleased, patchEntry, compareForList
 };

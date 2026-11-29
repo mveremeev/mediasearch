@@ -1,4 +1,4 @@
-import { collectionKey, getEntry } from './collection.js';
+import { collectionKey, getEntry, isNewlyReleased } from './collection.js';
 import {
   API_KEY, CAST_PREVIEW_MAX, ICONS, LANG_NAME_MAP, LANG_NATIVE_MAP, NSFW_KEYWORD_IDS, TMDB,
   nsfwKeywordCache
@@ -168,7 +168,7 @@ function showDetail(id, mt, { fromRoute = false } = {}) {
       if (isStale()) return;
       /* Titles opened from the list, an actor's credits or a link start as
          sparse stubs, so everything visible is rebuilt from the full record. */
-      const full = { ...item, ...d, media_type: mt, genre_ids: (d.genres || []).map(g => g.id) };
+      const full = { ...item, ...d, media_type: mt, genre_ids: (d.genres || []).map(g => g.id), _approxDate: false };
       currentDetail.item = full;
       const fullTitle = full.title || full.name || '';
       els.detailTitle.textContent = fullTitle;
@@ -232,7 +232,9 @@ function renderDetailMeta(item, d = null) {
   const year = yearOf(dateOf(item));
   const type = isAnime(item) ? (mt === 'movie' ? 'Anime film' : 'Anime series') : (mt === 'movie' ? 'Movie' : 'Show');
   const unreleased = isUnreleased(item);
+  const fresh = isNewlyReleased(getEntry(item.id, mt));
   const parts = [
+    fresh ? '<span class="badge new">Newly released</span>' : '',
     unreleased ? `<span class="badge upcoming">${mt === 'tv' ? 'Premieres' : 'Out'} ${escapeHtml(formatDate(dateOf(item)))}</span>` : '',
     rating > 0 ? `<span class="star">${ICONS.star}${rating.toFixed(1)}<span class="vote-count">${formatVotes(item.vote_count || 0)} votes</span></span>` : '',
     year !== '-' && !unreleased ? `<span>${escapeHtml(year)}</span>` : '',

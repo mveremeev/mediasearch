@@ -50,6 +50,7 @@ import {
 import { fetchCountry } from './geo.js';
 import { wireListMenu } from './list-menu.js';
 import { wireLogo } from './logo.js';
+import { wireReleases } from './releases.js';
 import { closeOverlay, closeTopOverlay, hideOverlay, wireOverlay } from './overlays.js';
 import { getCurrentActorId, showActor, showCastGrid } from './people.js';
 import { loadPrefs, savePrefs } from './prefs.js';
@@ -96,6 +97,7 @@ function loadSavedPrefs() {
   setLanguage(typeof prefs.language === 'string' ? prefs.language : '');
   if (prefs.autoLoad === false) state.autoLoad = false;
   if (prefs.lowData === true)   state.lowData  = true;
+  if (prefs.notifyReleases === false) state.notifyReleases = false;
   if (typeof prefs.autoLoadBeforeLowData === 'boolean') state.autoLoadBeforeLowData = prefs.autoLoadBeforeLowData;
   return prefs;
 }
@@ -167,6 +169,7 @@ function init() {
   wireDetail();
   wireListMenu();
   wireLogo();
+  wireReleases({ openList: () => openCollection() });
   wireHeaderAutoHide();
 
   els.loadMoreBtn.addEventListener('click', () => {

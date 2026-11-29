@@ -1,5 +1,5 @@
 import {
-  COLLECTION_ACTIONS, COLLECTION_VER, collectionKey, getCounts, getEntry, isActionActive,
+  COLLECTION_ACTIONS, compareForList, COLLECTION_VER, collectionKey, getCounts, getEntry, isActionActive,
   itemFromEntry, loadCollection, mergeImport
 } from './collection.js';
 import { showDetail } from './detail.js';
@@ -94,7 +94,7 @@ function collectionEmptyHtml() {
 /* Full rebuild. Only for opening the overlay and switching tabs, where the
    whole list legitimately changes. */
 function renderCollectionBody() {
-  const filtered = collectionItemsForTab().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const filtered = collectionItemsForTab().sort(compareForList);
 
   if (filtered.length === 0) {
     renderedKeys = [];
